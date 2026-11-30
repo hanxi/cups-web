@@ -1,6 +1,12 @@
 package main
 
-import "testing"
+import (
+	"os"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"testing"
+)
 
 // 覆盖 escl (eSCL/AirScan) 后端的 `scanimage -A` 输出:关键在于同时列出
 // `--br-x`/`--br-y` 的 range 上限,让 runScanimage 能显式补几何(issue #112)。
@@ -125,6 +131,43 @@ func TestParseScanOptions_MinimalNoGeometry(t *testing.T) {
 	}
 	if opts["mode"].Type != "list" {
 		t.Fatalf("mode.Type = %q, want list", opts["mode"].Type)
+	}
+}
+
+func TestBuildScanGeometryArgs_M1136Height(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("mock scanimage requires /bin/sh")
+	}
+	binDir := t.TempDir()
+	const scanimage = `#!/bin/sh
+[ "$1" = "-A" ] && [ "$2" = "-d" ] || exit 1
+printf '%s\n' '-x 0..215.9mm [215.9]' "-y 0..${CUPS_TEST_SCAN_HEIGHT}mm [${CUPS_TEST_SCAN_HEIGHT}]"
+`
+	if err := os.WriteFile(filepath.Join(binDir, "scanimage"), []byte(scanimage), 0755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	const m1136 = "hpaio:/usb/HP_LaserJet_Professional_M1136_MFP"
+	for _, tc := range []struct {
+		name   string
+		device string
+		maxY   string
+		wantY  string
+	}{
+		{"reported legal height", m1136 + "?serial=test", "381", "297"},
+		{"fraction above A4", m1136, "297.1", "297"},
+		{"lower than A4", m1136, "290.5", "290.5"},
+		{"other model", m1136 + "_Other?serial=test", "381", "381"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("CUPS_TEST_SCAN_HEIGHT", tc.maxY)
+			got := buildScanGeometryArgs(t.Context(), &scanBuffer{}, tc.device)
+			want := []string{"-x", "215.9", "-y", tc.wantY}
+			if !slices.Equal(got, want) {
+				t.Errorf("scan geometry = %q, want %q", got, want)
+			}
+		})
 	}
 }
 

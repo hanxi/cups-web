@@ -316,8 +316,7 @@ func runScanimage(ctx context.Context, logBuf *scanBuffer, device, mode string, 
 		args = append(args, "--source", source)
 	}
 	// 显式补几何参数,规避 escl (eSCL/AirScan) 后端默认 br-x/br-y 被 rounded
-	// 到 0 后 sane_start 报 Invalid argument 的问题(issue #112)。
-	// 老式后端(如 hpaio)通常没有 br-x/br-y,此时不追加,行为与之前一致。
+	// 到 0 后 sane_start 报 Invalid argument 的问题(issue #112),也支持老式 -x/-y。
 	args = append(args, buildScanGeometryArgs(ctx, logBuf, device)...)
 	cmd := exec.CommandContext(ctx, "scanimage", args...)
 	cmd.Stdout = logBuf
@@ -374,6 +373,14 @@ func buildScanGeometryArgs(ctx context.Context, logBuf *scanBuffer, device strin
 	}
 	if x, okX := maxOf("x"); okX {
 		if y, okY := maxOf("y"); okY {
+			model, _, _ := strings.Cut(device, "?")
+			if model == "hpaio:/usb/HP_LaserJet_Professional_M1136_MFP" {
+				// M1136 报告的 381 mm 会导致截断，实扫验证了 A4 高度 297 mm (issue #136)。
+				const maxHeightMM = 297
+				if height, err := strconv.ParseFloat(y, 64); err == nil && height > maxHeightMM {
+					y = strconv.Itoa(maxHeightMM)
+				}
+			}
 			return []string{"-x", x, "-y", y}
 		}
 	}
