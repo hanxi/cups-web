@@ -479,6 +479,7 @@ Open <http://localhost:8080> and sign in with `admin/admin`.
 | `TZ` | Time zone | `Asia/Shanghai` |
 | `COOKIE_SECURE` | Session and CSRF cookie `Secure` flag. `auto` follows the request protocol. `true` always sets the flag. `false` always omits it | `auto` |
 | `TRUSTED_ORIGINS` | Comma-separated allowed origins such as `https://print.example.com`. Set when the origin check rejects a known deployment | Empty |
+| `OIDC_ENABLED` | Enable OIDC single sign-on. Also needs `OIDC_ISSUER` / `OIDC_CLIENT_ID` / `OIDC_CLIENT_SECRET` / `OIDC_REDIRECT_URL`; `OIDC_LOCAL_LOGIN=admin-only` keeps local sign-in for the administrator only. See [docs/en/oidc.md](docs/en/oidc.md) | `false` |
 | `PASSKEY_ENABLED` | Enable passkey sign-in (discoverable credentials, no username needed). Requires HTTPS and a domain. See [docs/en/passkey.md](docs/en/passkey.md) | `false` |
 | `PASSKEY_RP_ID` | Passkey RP ID: a domain name, not an IP. Required when enabled | Empty |
 | `PASSKEY_RP_ORIGINS` | Allowed full origins, comma-separated. Falls back to `TRUSTED_ORIGINS` | Empty |

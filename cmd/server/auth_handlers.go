@@ -59,6 +59,12 @@ func LoginHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// OIDC 开启后可限制本地登录：admin-only 仅放行 admin，false 全部拒绝。
+	if !oidcCfg.localLoginAllowed(strings.TrimSpace(req.Username)) {
+		writeJSONError(w, http.StatusForbidden, "local login disabled")
+		return
+	}
+
 	// 暴力破解防护：同一 IP+用户名连续失败过多则临时锁定。
 	key := loginKey(r, req.Username)
 	if ok, _ := loginAllowed(key); !ok {

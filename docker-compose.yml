@@ -46,6 +46,19 @@ services:
       - PASSKEY_RP_ID=${PASSKEY_RP_ID:-}
       - PASSKEY_RP_ORIGINS=${PASSKEY_RP_ORIGINS:-}
       - PASSKEY_RP_NAME=${PASSKEY_RP_NAME:-CUPS Web}
+      # OIDC 单点登录（Pocket ID / Keycloak 等），详见 docs/oidc.md。
+      # 启用示例：在 .env 里设置 OIDC_ENABLED=true 及 ISSUER / CLIENT_ID / CLIENT_SECRET / REDIRECT_URL；
+      # 推荐同时设 OIDC_LOCAL_LOGIN=admin-only，IdP 故障时管理员可用 #/login?local=1 兜底登录。
+      - OIDC_ENABLED=${OIDC_ENABLED:-false}
+      - OIDC_ISSUER=${OIDC_ISSUER:-}
+      - OIDC_CLIENT_ID=${OIDC_CLIENT_ID:-}
+      - OIDC_CLIENT_SECRET=${OIDC_CLIENT_SECRET:-}
+      - OIDC_REDIRECT_URL=${OIDC_REDIRECT_URL:-}
+      - OIDC_ADMIN_GROUP=${OIDC_ADMIN_GROUP:-}
+      - OIDC_ALLOWED_GROUP=${OIDC_ALLOWED_GROUP:-}
+      - OIDC_AUTO_CREATE=${OIDC_AUTO_CREATE:-true}
+      - OIDC_LOCAL_LOGIN=${OIDC_LOCAL_LOGIN:-true}
+      - OIDC_BUTTON_TEXT=${OIDC_BUTTON_TEXT:-}
       - TRUSTED_ORIGINS=${TRUSTED_ORIGINS:-}
     # ⚠️ 不要挂载宿主的 /run/dbus/system_bus_socket（issue #107）：
     # 旧版为借用宿主 avahi 广播 AirPrint（issue #94）挂了这个 socket，

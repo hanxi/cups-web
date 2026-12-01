@@ -12,6 +12,7 @@ This directory covers the architecture, troubleshooting, and decisions behind th
 | [Container startup](container-startup.md) | Entrypoint stages, CUPS watchdog, and driver restore |
 | [Docker build](docker-build.md) | AIO and web-only targets, image dependencies, Compose settings, and CI |
 | [Reverse proxy](reverse-proxy.md) | Origins, cookies, proxy configuration, and troubleshooting |
+| [OIDC](oidc.md) | OIDC single sign-on: environment variables, local sign-in mode (`OIDC_LOCAL_LOGIN`) and security notes |
 | [Passkey](passkey.md) | Passkey sign-in: prerequisites, environment variables, discoverable credentials and lockout protection |
 | [Development conventions](conventions.md) | Common development tasks, testing, and repository conventions |
 | [Printer options](printer-options.md) | Paper, media, quality, borderless printing, and photo schedules |

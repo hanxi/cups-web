@@ -78,7 +78,15 @@ func registerPasskeyRoutes(api, protected *mux.Router) {
 
 // AuthConfigHandler handles GET /api/auth/config（公开）。
 func AuthConfigHandler(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, map[string]bool{"passkeyEnabled": passkeyCfg.Enabled})
+	resp := map[string]any{
+		"passkeyEnabled": passkeyCfg.Enabled,
+		"oidcEnabled":    oidcCfg.Enabled,
+	}
+	if oidcCfg.Enabled {
+		resp["localLogin"] = oidcCfg.LocalLogin
+		resp["oidcButtonText"] = oidcCfg.ButtonText
+	}
+	writeJSON(w, resp)
 }
 
 // passkeyUser 把 store.User 适配为 webauthn.User，不改动 store 层结构体。
@@ -420,6 +428,10 @@ func passkeyLoginFinishHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	clearLoginFailures(key)
 
+	if !oidcCfg.localLoginAllowed(matched.user.Username) {
+		writeJSONError(w, http.StatusForbidden, "local login disabled")
+		return
+	}
 	s := auth.Session{UserID: matched.user.ID, Username: matched.user.Username, Role: matched.user.Role}
 	if err := auth.SetSession(w, r, s); err != nil {
 		writeJSONError(w, http.StatusInternalServerError, "session error")

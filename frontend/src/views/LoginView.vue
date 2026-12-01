@@ -16,7 +16,17 @@
         class="mb-6"
       />
       
-      <div v-if="authConfig.passkeyEnabled" class="mb-6">
+      <div v-if="authConfig.oidcEnabled" class="mb-6">
+        <UButton
+          color="primary"
+          icon="i-lucide-log-in"
+          size="lg"
+          class="w-full justify-center"
+          @click="loginWithOIDC"
+        > {{ authConfig.oidcButtonText || t('ui.sign_in_with_oidc') }} </UButton>
+      </div>
+
+      <div v-if="authConfig.passkeyEnabled && showLocal" class="mb-6">
         <UButton
           color="primary"
           variant="soft"
@@ -31,7 +41,7 @@
         <p v-else class="text-xs text-muted text-center mt-2">{{ t('ui.passkey_unsupported') }}</p>
       </div>
 
-      <UForm @submit="login" :state="state" class="space-y-6">
+      <UForm v-if="showLocal" @submit="login" :state="state" class="space-y-6">
         <UFormField :label="t('ui.username_2')" name="username" required>
           <UInput v-model="state.username" icon="i-lucide-user" size="lg" class="w-full" />
         </UFormField>
@@ -59,6 +69,7 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { reactive, ref, onMounted } from 'vue'
 import { browserSupportsWebAuthn, startAuthentication } from '@simplewebauthn/browser'
+import { useRoute } from 'vue-router'
 import { fetchAuthConfig } from '../utils/auth-config.js'
 import { translateError } from '../utils/translate-error.js'
 
@@ -74,10 +85,36 @@ const loading = ref(false)
 
 const emit = defineEmits(['login-success'])
 
-const authConfig = ref({ passkeyEnabled: false })
+const route = useRoute()
+const authConfig = ref({ passkeyEnabled: false, oidcEnabled: false, localLogin: 'true', oidcButtonText: '' })
+// OIDC 开启后：true 恒显示本地登录；admin-only 仅在 #/login?local=1 时显示（管理员逃生入口）；false 不显示。
+const showLocal = computed(() => {
+  const c = authConfig.value
+  if (!c.oidcEnabled || c.localLogin === 'true') return true
+  return c.localLogin === 'admin-only' && route.query.local === '1'
+})
+const OIDC_ERRORS = {
+  provider_unavailable: 'ui.oidc_provider_unavailable',
+  invalid_state: 'ui.oidc_invalid_state',
+  access_denied: 'ui.oidc_access_denied',
+  not_allowed: 'ui.oidc_not_allowed',
+  not_registered: 'ui.oidc_not_registered'
+}
 const passkeySupported = browserSupportsWebAuthn()
 const passkeyLoading = ref(false)
-onMounted(async () => { authConfig.value = await fetchAuthConfig() })
+onMounted(async () => {
+  authConfig.value = await fetchAuthConfig()
+  const code = route.query.oidc_error
+  if (code) {
+    const key = OIDC_ERRORS[String(code)] || 'ui.oidc_failed'
+    error.value = () => t(key)
+  }
+})
+
+// 必须整页跳转：登录要离开 SPA 去 IdP，不能交给 vue-router（hash 模式下会被当成站内路由）。
+function loginWithOIDC() {
+  window.location.assign('/api/oidc/login')
+}
 
 // 可发现凭证登录：不传用户名，浏览器弹出该站点已保存的账号列表供选择。
 async function loginWithPasskey() {
@@ -123,6 +160,7 @@ const BACKEND_MESSAGES = computed(() => ({
   'invalid credentials': t('ui.incorrect_username_or_password'),
   'missing credentials': t('ui.enter_your_username_and_password'),
   'too many attempts, please try again later': t('ui.too_many_failed_sign_in_attempts_try_again_later_default'),
+  'local login disabled': t('ui.local_login_disabled'),
   'login failed': t('ui.the_server_could_not_process_sign_in_check_the_server'),
   'session error': t('ui.could_not_create_a_session_check_the_server_logs')
 }))
