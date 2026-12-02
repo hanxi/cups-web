@@ -31,12 +31,17 @@ CUPS Web includes an OIDC client for standard providers (IdPs) such as Pocket ID
 
 Rejected attempts on `/api/login` and passkey sign-in return `403 local login disabled`. API keys and guest mode are not affected by this switch.
 
+With guest mode enabled, administrators can still open `#/login?local=1` to sign in locally. If OIDC sign-in fails, the login page stays open to show the error.
+
 ## Flow and security notes
 
 - `GET /api/oidc/login` generates `state` / `nonce` / a PKCE verifier, stores them in a 5-minute HttpOnly cookie (`Path=/api/oidc`, `SameSite=Lax`) and redirects (302) to the IdP.
+- Each sign-in attempt has its own cookie, so tabs can finish in any order. Starting a sign-in keeps up to three pending attempts from the browser alongside the new one. A tab whose cookie has been cleared can start again.
 - `GET /api/oidc/callback` checks `state`, exchanges the code, verifies the ID token signature / `iss` / `aud` / `exp` / `nonce`, then creates the session. Failures redirect to `/#/login?oidc_error=<code>`.
 - Identity is `(issuer, subject)`, stored in `oidc_identities`. 🚫 Existing local accounts are **never linked by username**, otherwise a same-named IdP user could take over a local administrator. Username collisions get a `-2`, `-3` suffix.
+- The ID token must contain a nonempty `sub`. On first sign-in, if the username and email are unavailable or all 50 candidate names are unavailable, the server derives a fallback username from `(issuer, sub)`. Returning users keep their existing names.
 - OIDC users get a random local password, so they cannot sign in with a password. With `OIDC_ADMIN_GROUP` set, the role is synced on every sign-in; protected accounts (`admin`, `guest`) are never overwritten.
+- If admission or role mapping needs group information from UserInfo, a lookup failure or subject mismatch asks the user to retry and preserves the stored role. A successful response with an empty group list still applies the configured membership rules.
 - Discovery is lazy: an IdP outage does not block startup and is retried on the next request.
 - Behind a reverse proxy, set `OIDC_REDIRECT_URL` to the external address and make sure `X-Forwarded-Proto` is correct. See [reverse-proxy.md](reverse-proxy.md).
 

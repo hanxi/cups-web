@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/rand"
 	"database/sql"
 	"encoding/json"
@@ -135,12 +136,8 @@ func SessionHandler(w http.ResponseWriter, r *http.Request) {
 // issueGuestSessionIfEnabled 检查 guest_mode 设置：开启时惰性创建/复用 guest 用户
 // 并写入 session + csrf cookie；未开启或过程出错时返回 false，让调用方走原路径。
 // 惰性创建保证关闭访客模式的部署里没有多余的 guest 账号常驻数据库。
-//
-// 并发安全：两个首次访问的会话如果几乎同时命中此函数，两侧 GetUserByUsername 都会
-// 报 ErrNoRows，随后一侧 CreateUser 拿到 UNIQUE 约束错误——遇到这种情况就再读一次
-// 已存在的行，让后到者复用而不是回落到 401。
 func issueGuestSessionIfEnabled(w http.ResponseWriter, r *http.Request) (auth.Session, bool) {
-	user, ok := loadOrCreateGuest(r)
+	user, ok := loadOrCreateGuest(r.Context())
 	if !ok {
 		return auth.Session{}, false
 	}
@@ -152,29 +149,19 @@ func issueGuestSessionIfEnabled(w http.ResponseWriter, r *http.Request) (auth.Se
 	return sess, true
 }
 
-func loadOrCreateGuest(r *http.Request) (store.User, bool) {
-	var enabled bool
+func loadOrCreateGuest(ctx context.Context) (store.User, bool) {
 	var user store.User
-	err := appStore.WithTx(r.Context(), false, func(tx *sql.Tx) error {
-		v, err := store.GetSettingInt(r.Context(), tx, store.SettingGuestMode, 0)
+	// 并发首访时重试整个事务，重新读取访客开关和当前账号。
+	err := appStore.WithRetryableWriteTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		v, err := store.GetSettingInt(ctx, tx, store.SettingGuestMode, 0)
 		if err != nil {
 			return err
 		}
 		if v == 0 {
+			user = store.User{}
 			return nil
 		}
-		enabled = true
-		existing, err := store.GetUserByUsername(r.Context(), tx, guestUsername)
-		if err == nil {
-			// 保留账号必须是受保护的普通用户，否则拒绝签发访客会话，防止被提权。
-			if existing.Role != store.RoleUser || !existing.Protected {
-				log.Printf("[guest] 拒绝签发访客会话：guest 账号角色或保护标记异常")
-				enabled = false
-				return nil
-			}
-			user = existing
-			return nil
-		}
+		user, err = store.GetUserByUsername(ctx, tx, guestUsername)
 		if !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
@@ -182,37 +169,22 @@ func loadOrCreateGuest(r *http.Request) (store.User, bool) {
 		if err != nil {
 			return err
 		}
-		created, err := store.CreateUser(r.Context(), tx, store.CreateUserInput{
+		user, err = store.CreateUser(ctx, tx, store.CreateUserInput{
 			Username:     guestUsername,
 			PasswordHash: string(hash),
 			Role:         store.RoleUser,
 			Protected:    true,
 		})
-		if err != nil {
-			return err
-		}
-		user = created
-		return nil
+		return err
 	})
-	if !enabled {
+	if err != nil || user.ID == 0 {
 		return store.User{}, false
 	}
-	if err == nil {
-		return user, true
+	if user.Role != store.RoleUser || !user.Protected {
+		log.Printf("[guest] 拒绝签发访客会话：guest 账号角色或保护标记异常")
+		return store.User{}, false
 	}
-	// 并发首访冲突：另一侧刚刚把 guest 插进去，回退到只读事务再读一次。
-	var retry store.User
-	if err2 := appStore.WithTx(r.Context(), true, func(tx *sql.Tx) error {
-		u, err := store.GetUserByUsername(r.Context(), tx, guestUsername)
-		if err != nil {
-			return err
-		}
-		retry = u
-		return nil
-	}); err2 == nil {
-		return retry, true
-	}
-	return store.User{}, false
+	return user, true
 }
 
 // guestUsername 是访客模式下自动登入的保留账号名。写死小写字符串而不是配置项，
