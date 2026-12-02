@@ -227,6 +227,14 @@ curl -H "Authorization: Bearer cw_XXXXXXXX" https://your-host/api/printers
 - [仅 Web 镜像](#仅-web-镜像外部-cups)（已有 CUPS 服务，或搭配其他 CUPS 镜像）
 - [二进制部署](#二进制部署)（适合已有 CUPS 服务的场景）
 
+### 用 AI 安装
+
+复制下面的提示词，粘贴到你的 AI 助手。
+
+```text ai-install-prompt
+请参照 CUPS Web 官方快速开始指南（https://github.com/hanxi/cups-web/blob/master/README.md#-快速开始），根据我的操作系统、打印机连接方式和现有 CUPS 配置选择部署方式，帮我安装 CUPS Web 并验证网页可以访问。
+```
+
 ---
 
 ## Docker 部署

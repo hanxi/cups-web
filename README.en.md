@@ -227,6 +227,14 @@ Choose a deployment:
 - [Web-Only Image](#web-only-image-external-cups) connects to an existing CUPS server or a separate CUPS image.
 - [Standalone Binary](#standalone-binary) runs the web app on a host with CUPS already configured.
 
+### Install with AI
+
+Copy the prompt below and paste it into your AI assistant.
+
+```text ai-install-prompt
+Using the official CUPS Web quick start (https://github.com/hanxi/cups-web/blob/master/README.en.md#-quick-start), help me choose a deployment for my operating system, printer connection, and any existing CUPS setup, then install CUPS Web and verify that its web interface opens.
+```
+
 ---
 
 ## Docker Deployment

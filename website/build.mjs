@@ -9,6 +9,7 @@ const output = resolve(process.argv[2] ?? resolve(import.meta.dirname, 'dist'))
 const github = 'https://github.com/hanxi/cups-web'
 const md = new MarkdownIt({ html: true, linkify: true })
 const escape = md.utils.escapeHtml
+const installPromptFence = 'text ai-install-prompt'
 const stylesheet = await readFile(resolve(import.meta.dirname, 'style.css'))
 const stylesheetVersion = createHash('sha256').update(stylesheet).digest('hex').slice(0, 12)
 const stylesheetPath = `assets/style.${stylesheetVersion}.css`
@@ -27,6 +28,8 @@ const languages = {
     docsLead: '部署、打印配置和维护指南。', start: '开始使用', siteNav: '站点导航', docsNav: '文档导航',
     toc: '本页目录', skip: '跳到正文', search: '搜索', searchLabel: '搜索文档',
     searchHint: '搜索指南、命令或功能', close: '关闭', source: '在 GitHub 查看原文',
+    copyInstallPrompt: '复制 AI 安装提示词', promptCopied: '已复制，粘贴到你的 AI 助手即可。',
+    promptCopyFailed: '无法自动复制，请手动复制提示词。',
     sections: ['快速开始', '配置说明', '使用指南', '进阶配置', '常见问题', '贡献'],
     cards: [
       ['从部署到打印', '选择 Docker 或二进制部署，连接 CUPS 并添加打印机。'],
@@ -42,6 +45,8 @@ const languages = {
     docsLead: 'Guides for deployment, printing, and maintenance.', start: 'Get started', siteNav: 'Site navigation', docsNav: 'Documentation',
     toc: 'On this page', skip: 'Skip to content', search: 'Search', searchLabel: 'Search the documentation',
     searchHint: 'Search guides, commands, and features', close: 'Close', source: 'View source on GitHub',
+    copyInstallPrompt: 'Copy AI install prompt', promptCopied: 'Copied. Paste it into your AI assistant.',
+    promptCopyFailed: 'Automatic copying is unavailable. Copy the prompt manually.',
     sections: ['Quick Start', 'Configuration', 'Usage Guide', 'Advanced Configuration', 'FAQ', 'Contributing'],
     cards: [
       ['Get up and running', 'Deploy with Docker or a binary, connect CUPS, and add a printer.'],
@@ -180,6 +185,26 @@ for (const [type, attr] of [['link_open', 'href'], ['image', 'src']]) {
 md.renderer.rules.table_open = () => '<div class="table-scroll"><table>\n'
 md.renderer.rules.table_close = () => '</table></div>\n'
 
+function renderInstallPrompt(prompt, lang, file) {
+  const labels = languages[lang]
+  return `<div class="install-prompt">
+  <p data-prompt>${escape(prompt.trim())}</p>
+  <div class="install-prompt-actions">
+    <button class="button secondary" type="button" data-copy-prompt hidden>${labels.copyInstallPrompt}</button>
+    <span role="status" data-copied="${labels.promptCopied}" data-copy-failed="${labels.promptCopyFailed}"></span>
+  </div>
+</div>
+<script type="module" src="${relative(file, 'assets/copy-prompt.js')}"></script>\n`
+}
+
+const renderFence = md.renderer.rules.fence
+md.renderer.rules.fence = (tokens, index, options, env, renderer) => {
+  const token = tokens[index]
+  return token.info === installPromptFence
+    ? renderInstallPrompt(token.content, env.page.lang, env.page.file)
+    : renderFence(tokens, index, options, env, renderer)
+}
+
 const otherLanguage = lang => lang === 'en' ? 'zh-CN' : 'en'
 const homeFile = lang => `${languages[lang].prefix}index.html`
 const docsFile = lang => `${languages[lang].prefix}docs/index.html`
@@ -239,7 +264,13 @@ async function save(file, html) {
 for (const [lang, labels] of Object.entries(languages)) {
   const file = homeFile(lang)
   const landing = await readFile(resolve(import.meta.dirname, `landing${labels.suffix}.html`), 'utf8')
-  await save(file, shell(file, lang, labels.siteTitle, landing))
+  const quickStart = byId.get(key(lang, 'quick-start'))
+  const prompts = quickStart.tokens.filter(token => token.type === 'fence' && token.info === installPromptFence)
+  if (prompts.length !== 1 || !prompts[0].content.trim()) {
+    throw new Error(`Expected one AI install prompt in ${quickStart.source}`)
+  }
+  const home = landing.replace('<!-- AI_INSTALL_PROMPT -->', () => renderInstallPrompt(prompts[0].content, lang, file))
+  await save(file, shell(file, lang, labels.siteTitle, home))
   const index = docsFile(lang)
   const topicIds = ['quick-start', 'windows-shared-printer', 'printer-options', 'reference']
   const cards = topicIds.map((id, i) => `<a href="${relative(index, byId.get(key(lang, id)).file)}"><h2>${labels.cards[i][0]}</h2><p>${labels.cards[i][1]}</p></a>`).join('')
@@ -260,7 +291,7 @@ for (const page of pages) {
 await writeFile(resolve(output, stylesheetPath), stylesheet)
 // Older HTML in caches still requests this stylesheet path.
 await writeFile(resolve(output, 'assets/style.css'), stylesheet)
-for (const name of ['search.js', 'logo.png']) await cp(resolve(import.meta.dirname, name), resolve(output, 'assets', name))
+for (const name of ['search.js', 'copy-prompt.js', 'logo.png']) await cp(resolve(import.meta.dirname, name), resolve(output, 'assets', name))
 await cp(resolve(root, 'frontend/public/sponsor.png'), resolve(output, 'assets/sponsor.png'))
 await cp(screenshotDir, resolve(output, 'assets/screenshots'), {
   recursive: true, filter: source => !source.endsWith('.md')

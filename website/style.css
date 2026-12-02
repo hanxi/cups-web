@@ -52,6 +52,14 @@ img { max-width: 100%; height: auto; vertical-align: middle; }
 .button.primary:hover { background: var(--green); }
 .button.secondary { border-color: var(--line); background: #fff; }
 .button.secondary:hover { background: var(--tint); }
+.install-prompt { padding: 14px 16px; background: var(--tint); border: 1px solid var(--line); border-radius: 8px; }
+.hero .install-prompt { max-width: 30rem; margin-top: 18px; }
+.install-prompt p { margin: 0; color: var(--muted); font-size: .92rem; line-height: 1.6; overflow-wrap: anywhere; }
+.install-prompt-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.install-prompt-actions .button, .install-prompt-actions [role="status"] { margin-top: 10px; color: var(--green-dark); }
+.install-prompt-actions .button { padding: 7px 11px; font-size: .88rem; }
+.install-prompt-actions [role="status"] { font-size: .86rem; }
+.install-prompt-actions [role="status"]:empty { position: absolute; }
 .hero-media { position: relative; background: #f9fbfa; isolation: isolate; border: 1px solid #cadae0; border-radius: 15px; box-shadow: 0 26px 85px #0e493324, 0 3px 12px #132f2110; }
 .hero-media::before { position: absolute; z-index: -1; inset: -22px -15px -22px -22px; content: ""; background: radial-gradient(#9ab8aa 1px, transparent 1.1px) 0 0 / 12px 12px; opacity: .35; mask-image: linear-gradient(125deg, #000, #0002 28%, #0003 75%, #000); }
 .hero-media img { display: block; border-radius: 0 0 14px 14px; }
