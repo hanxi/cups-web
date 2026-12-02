@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -25,8 +26,9 @@ import (
 // auth.SetSession + CSRF cookie，下游鉴权无需改动。路由仅在 OIDC_ENABLED=true 时注册。
 
 const (
-	oidcFlowCookie = "oidc_flow"
+	oidcFlowCookie = "oidc_flow" // 兼容升级前已开始的登录
 	oidcFlowTTL    = 5 * time.Minute
+	maxOIDCFlows   = 4
 )
 
 var (
@@ -89,36 +91,54 @@ func oidcLoginHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	state, nonce, verifier := randomToken(), randomToken(), oauth2.GenerateVerifier()
-	// state / nonce / PKCE verifier 放在短期 HttpOnly cookie 里，回调时比对。
-	// SameSite=Lax 允许从 IdP 顶层 GET 跳转回来时携带。
-	http.SetCookie(w, &http.Cookie{
-		Name:     oidcFlowCookie,
-		Value:    state + "." + nonce + "." + verifier,
-		Path:     "/api/oidc",
-		MaxAge:   int(oidcFlowTTL.Seconds()),
-		HttpOnly: true,
-		Secure:   auth.CookieSecure(r),
-		SameSite: http.SameSiteLaxMode,
-	})
+	trimOIDCFlowCookies(w, r)
+	setOIDCFlowCookie(w, r, oidcFlowCookieName(state), state+"."+nonce+"."+verifier, int(oidcFlowTTL.Seconds()))
 	http.Redirect(w, r, oidcOAuth2Config(p).AuthCodeURL(state,
 		oidc.Nonce(nonce), oauth2.S256ChallengeOption(verifier)), http.StatusFound)
 }
 
-func clearOIDCFlowCookie(w http.ResponseWriter, r *http.Request) {
+// state 来自回调 URL，使用固定长度的摘要构造合法的 cookie 名。
+func oidcFlowCookieName(state string) string {
+	sum := sha256.Sum256([]byte(state))
+	return fmt.Sprintf("%s_%x", oidcFlowCookie, sum[:16])
+}
+
+func trimOIDCFlowCookies(w http.ResponseWriter, r *http.Request) {
+	// 浏览器对相同 Path 的 cookie 通常按创建顺序发送，优先保留较新的流程。
+	cookies := r.Cookies()
+	seen := 0
+	for i := len(cookies) - 1; i >= 0; i-- {
+		c := cookies[i]
+		if c.Name != oidcFlowCookie {
+			if !strings.HasPrefix(c.Name, oidcFlowCookie+"_") {
+				continue
+			}
+			state, _, ok := strings.Cut(c.Value, ".")
+			if !ok || c.Name != oidcFlowCookieName(state) {
+				continue
+			}
+		}
+		seen++
+		if seen >= maxOIDCFlows {
+			setOIDCFlowCookie(w, r, c.Name, "", -1)
+		}
+	}
+}
+
+func setOIDCFlowCookie(w http.ResponseWriter, r *http.Request, name, value string, maxAge int) {
 	http.SetCookie(w, &http.Cookie{
-		Name:     oidcFlowCookie,
-		Value:    "",
+		Name:     name,
+		Value:    value,
 		Path:     "/api/oidc",
-		MaxAge:   -1,
+		MaxAge:   maxAge,
 		HttpOnly: true,
 		Secure:   auth.CookieSecure(r),
 		SameSite: http.SameSiteLaxMode,
 	})
 }
 
-// oidcFail 清掉流程 cookie 并回到登录页，错误码经 hash query 交给前端本地化。
+// oidcFail 回到登录页，错误码经 hash query 交给前端本地化。
 func oidcFail(w http.ResponseWriter, r *http.Request, code string) {
-	clearOIDCFlowCookie(w, r)
 	http.Redirect(w, r, "/#/login?oidc_error="+url.QueryEscape(code), http.StatusFound)
 }
 
@@ -131,15 +151,21 @@ type oidcClaims struct {
 }
 
 func oidcCallbackHandler(w http.ResponseWriter, r *http.Request) {
-	c, err := r.Cookie(oidcFlowCookie)
-	parts := []string{}
+	state := r.URL.Query().Get("state")
+	c, err := r.Cookie(oidcFlowCookieName(state))
+	if err != nil {
+		c, err = r.Cookie(oidcFlowCookie)
+	}
+	var parts []string
 	if err == nil {
 		parts = strings.Split(c.Value, ".")
 	}
-	if len(parts) != 3 || r.URL.Query().Get("state") != parts[0] || parts[0] == "" {
+	if len(parts) != 3 || state == "" || state != parts[0] || parts[1] == "" || parts[2] == "" {
 		oidcFail(w, r, "invalid_state")
 		return
 	}
+	// 只有匹配的回调才能消费流程，避免旧标签页清除新标签页的 cookie。
+	setOIDCFlowCookie(w, r, c.Name, "", -1)
 	nonce, verifier := parts[1], parts[2]
 	if e := r.URL.Query().Get("error"); e != "" {
 		oidcFail(w, r, "access_denied")
@@ -167,7 +193,10 @@ func oidcCallbackHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	rawID, _ := tok.Extra("id_token").(string)
 	idt, err := p.Verifier(&oidc.Config{ClientID: oidcCfg.ClientID}).Verify(ctx, rawID)
-	if err != nil || idt.Nonce != nonce {
+	if err == nil && (idt.Subject == "" || idt.Nonce != nonce) {
+		err = errors.New("id_token missing subject or nonce mismatch")
+	}
+	if err != nil {
 		log.Printf("[oidc] id_token verify failed: %v", err)
 		oidcFail(w, r, "invalid_token")
 		return
@@ -177,14 +206,17 @@ func oidcCallbackHandler(w http.ResponseWriter, r *http.Request) {
 		oidcFail(w, r, "invalid_token")
 		return
 	}
-	// 部分 IdP 的 ID Token 不带 profile / groups，补查 userinfo（失败不致命）。
-	if ui, err := p.UserInfo(ctx, oauth2.StaticTokenSource(tok)); err == nil {
-		// OIDC Core §5.3.2：UserInfo 的 sub 必须与 ID Token 一致才可采用。
-		var extra map[string]any
-		if ui.Subject == idt.Subject && ui.Claims(&extra) == nil {
+	if p.UserInfoEndpoint() != "" {
+		// 角色映射或准入依赖 UserInfo 补组时，查询失败不能当成空组。
+		extra, err := fetchOIDCUserInfo(ctx, p, tok, idt.Subject)
+		if err != nil {
+			log.Print("[oidc] userinfo unavailable or invalid")
+			if raw["groups"] == nil && (oidcCfg.AdminGroup != "" || oidcCfg.AllowedGroup != "") {
+				oidcFail(w, r, "provider_unavailable")
+				return
+			}
+		} else {
 			mergeUserInfoClaims(raw, extra)
-		} else if ui.Subject != idt.Subject {
-			log.Printf("[oidc] userinfo sub mismatch, ignoring userinfo claims")
 		}
 	}
 	claims := oidcClaims{Subject: idt.Subject, Raw: raw, Groups: claimStrings(raw["groups"])}
@@ -200,7 +232,6 @@ func oidcCallbackHandler(w http.ResponseWriter, r *http.Request) {
 		oidcFail(w, r, errCode)
 		return
 	}
-	clearOIDCFlowCookie(w, r)
 	sess := auth.Session{UserID: user.ID, Username: user.Username, Role: user.Role}
 	if err := auth.SetSession(w, r, sess); err != nil {
 		oidcFail(w, r, "session_error")
@@ -210,12 +241,28 @@ func oidcCallbackHandler(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/", http.StatusFound)
 }
 
+func fetchOIDCUserInfo(ctx context.Context, p *oidc.Provider, tok *oauth2.Token, subject string) (map[string]any, error) {
+	ui, err := p.UserInfo(ctx, oauth2.StaticTokenSource(tok))
+	if err != nil {
+		return nil, err
+	}
+	if ui.Subject != subject {
+		return nil, errors.New("userinfo sub mismatch")
+	}
+	var claims map[string]any
+	err = ui.Claims(&claims)
+	return claims, err
+}
+
 // resolveOIDCUser 按 (issuer, sub) 找到或创建本地用户，并按组同步角色。
 // 绝不按用户名自动绑定已存在的本地账号，否则 IdP 里同名用户即可接管本地管理员。
 func resolveOIDCUser(ctx context.Context, issuer string, c oidcClaims) (store.User, string) {
 	var user store.User
-	errCode := ""
-	err := appStore.WithTx(ctx, false, func(tx *sql.Tx) error {
+	notRegistered := errors.New("OIDC identity not registered")
+	newPasswordHash := sync.OnceValues(func() ([]byte, error) {
+		return bcrypt.GenerateFromPassword([]byte(randomToken()), bcrypt.DefaultCost)
+	})
+	err := appStore.WithRetryableWriteTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		wantRole := store.RoleUser
 		if oidcCfg.AdminGroup != "" && containsString(c.Groups, oidcCfg.AdminGroup) {
 			wantRole = store.RoleAdmin
@@ -239,59 +286,73 @@ func resolveOIDCUser(ctx context.Context, issuer string, c oidcClaims) (store.Us
 			return err
 		}
 		if !oidcCfg.AutoCreate {
-			errCode = "not_registered"
-			return nil
+			return notRegistered
 		}
-		hash, err := bcrypt.GenerateFromPassword([]byte(randomToken()), bcrypt.DefaultCost)
+		hash, err := newPasswordHash()
 		if err != nil {
 			return err
 		}
-		base := sanitizeUsername(claimString(c.Raw, oidcCfg.UsernameClaim))
-		if base == "" {
-			base = sanitizeUsername(strings.Split(c.Email, "@")[0])
+		name, err := availableOIDCUsername(ctx, tx, issuer, c)
+		if err != nil {
+			return err
 		}
-		if base == "" {
-			base = "oidc-user"
+		user, err = store.CreateUser(ctx, tx, store.CreateUserInput{
+			Username: name, PasswordHash: string(hash), Role: wantRole, Email: c.Email,
+		})
+		if err != nil {
+			return err
 		}
-		for i := 1; i <= 50; i++ {
-			name := base
-			if i > 1 {
-				name = fmt.Sprintf("%s-%d", base, i)
-			}
-			if isReservedUsername(name) {
-				continue
-			}
-			if _, err := store.GetUserByUsername(ctx, tx, name); err == nil {
-				continue
-			} else if !errors.Is(err, sql.ErrNoRows) {
-				return err
-			}
-			created, err := store.CreateUser(ctx, tx, store.CreateUserInput{
-				Username: name, PasswordHash: string(hash), Role: wantRole, Email: c.Email,
-			})
-			if err != nil {
-				return err
-			}
-			if err := store.LinkOIDCIdentity(ctx, tx, created.ID, issuer, c.Subject); err != nil {
-				return err
-			}
-			user = created
-			return nil
-		}
-		errCode = "username_conflict"
-		return nil
+		return store.LinkOIDCIdentity(ctx, tx, user.ID, issuer, c.Subject)
 	})
+	if errors.Is(err, notRegistered) {
+		return store.User{}, "not_registered"
+	}
 	if err != nil {
 		log.Printf("[oidc] resolve user failed: %v", err)
 		return store.User{}, "internal_error"
 	}
-	return user, errCode
+	return user, ""
 }
 
-// mergeUserInfoClaims 只补齐 ID Token 里缺失的 claim，不覆盖已有值。
+func availableOIDCUsername(ctx context.Context, tx *sql.Tx, issuer string, c oidcClaims) (string, error) {
+	base := sanitizeUsername(claimString(c.Raw, oidcCfg.UsernameClaim))
+	if base == "" {
+		localPart, _, _ := strings.Cut(c.Email, "@")
+		base = sanitizeUsername(localPart)
+	}
+	digest := sha256.Sum256([]byte(issuer + "\x00" + c.Subject))
+	fallback := fmt.Sprintf("oidc-user-%x", digest[:12])
+	if base == "" {
+		base = fallback
+	}
+	for i := 1; ; i++ {
+		// Keep the existing numbered names for common collisions, then switch
+		// to a per-identity name so the shared prefix cannot be exhausted.
+		if i == 51 && base != fallback {
+			base = fallback
+			i = 1
+		}
+		name := base
+		if i > 1 {
+			name = fmt.Sprintf("%s-%d", base, i)
+		}
+		if isReservedUsername(name) {
+			continue
+		}
+		_, err := store.GetUserByUsername(ctx, tx, name)
+		if errors.Is(err, sql.ErrNoRows) {
+			return name, nil
+		}
+		if err != nil {
+			return "", err
+		}
+	}
+}
+
+// IdP 可能省略可选 claim 或将其设为 null；显式返回的空组仍然优先。
 func mergeUserInfoClaims(raw, extra map[string]any) {
 	for k, v := range extra {
-		if _, ok := raw[k]; !ok {
+		if raw[k] == nil {
 			raw[k] = v
 		}
 	}

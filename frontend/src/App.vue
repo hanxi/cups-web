@@ -165,6 +165,7 @@ import { useI18n } from 'vue-i18n'
 import { ref, computed, onMounted } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { clearSessionCache, updateSessionCache } from './router'
+import { navigateAfterSessionLoad } from './router/session.js'
 import { en, zh_cn } from '@nuxt/ui/locale'
 import { fetchAuthConfig } from './utils/auth-config.js'
 import LanguageSelect from './components/LanguageSelect.vue'
@@ -255,17 +256,10 @@ function applyCustomCSS(css) {
 async function loadSession() {
   try {
     const resp = await fetch('/api/session', { credentials: 'include' })
-    if (resp.ok) {
-      const data = await resp.json()
-      session.value = data
-      updateSessionCache(data)
-      router.push('/print')
-    } else {
-      session.value = null
-      // 已在登录页时保留原地址，避免清掉 ?local=1 与 ?oidc_error=
-      await router.isReady()
-      if (router.currentRoute.value.path !== '/login') router.push('/login')
-    }
+    const data = resp.ok ? await resp.json() : null
+    session.value = data
+    if (data) updateSessionCache(data)
+    await navigateAfterSessionLoad(router, data)
   } catch (e) {
     session.value = null
   } finally {
