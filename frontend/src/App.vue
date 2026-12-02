@@ -115,6 +115,8 @@
         <span v-if="appVersion" class="font-mono text-xs" :title="`cups-web ${appVersion}`">
           {{ appVersion }}
         </span>
+        <a v-if="isAdmin && update" :href="update.releaseUrl" target="_blank" rel="noopener"
+           class="text-primary hover:underline">{{ t('ui.update_available', { version: update.targetVersion }) }}</a>
         <span class="text-default/40">·</span>
         <button
           type="button"
@@ -162,7 +164,7 @@
 
 <script setup>
 import { useI18n } from 'vue-i18n'
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, watch } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { clearSessionCache, updateSessionCache } from './router'
 import { navigateAfterSessionLoad } from './router/session.js'
@@ -186,6 +188,22 @@ const showSponsorModal = ref(false)
 const appVersion = ref('')
 
 const isAdmin = computed(() => session.value?.role === 'admin')
+const update = ref(null)
+watch(isAdmin, async (admin, _, onCleanup) => {
+  update.value = null
+  if (!admin) return
+  const controller = new AbortController()
+  onCleanup(() => controller.abort())
+  try {
+    const resp = await fetch('/api/admin/version-check', { signal: controller.signal })
+    if (!resp.ok) return
+    const result = await resp.json()
+    if (!controller.signal.aborted && result.status === 'available') update.value = result
+  } catch {
+    // The current version remains visible when the check is unavailable.
+  }
+})
+
 // 访客模式（Issue #55）签发的 guest 账号不允许管理 API 密钥（Issue #113），
 // 避免访客通过 UI 生成 key 后带出容器；页面本身有二次校验，这里只是隐入口。
 const canManageKeys = computed(() => session.value && session.value.username !== 'guest')

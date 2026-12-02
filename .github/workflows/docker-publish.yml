@@ -97,6 +97,8 @@ jobs:
           push: true
           build-args: |
             VERSION=${{ steps.tags.outputs.version }}
+            BUILD_CHANNEL=${{ github.ref_type == 'tag' && 'stable' || 'dev' }}
+            BUILD_COMMIT=${{ github.sha }}
           tags: ${{ steps.tags.outputs.aio_tags }}
           cache-from: type=gha,scope=cups-web
           cache-to: type=gha,scope=cups-web,mode=max
@@ -111,6 +113,8 @@ jobs:
           push: true
           build-args: |
             VERSION=${{ steps.tags.outputs.version }}
+            BUILD_CHANNEL=${{ github.ref_type == 'tag' && 'stable' || 'dev' }}
+            BUILD_COMMIT=${{ github.sha }}
           tags: ${{ steps.tags.outputs.web_tags }}
           cache-from: |
             type=gha,scope=cups-web

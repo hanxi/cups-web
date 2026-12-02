@@ -1,5 +1,6 @@
 {
   "ui": {
+    "update_available": "Update available ({version})",
     "quality_draft": "Draft",
     "quality_standard": "Standard",
     "quality_high": "High quality",

@@ -8,7 +8,8 @@ BINARY := bin/cups-web
 #   3. 再退一步（非 git 仓库 / git 不可用）留空字符串，让 main.Version 保持默认 "dev"
 # 取到的值通过 -ldflags "-X main.Version=..." 注入到二进制（见 Issue #26）。
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null)
-LDFLAGS := -s -w
+BUILD_COMMIT ?= $(shell git rev-parse HEAD 2>/dev/null)
+LDFLAGS := -s -w -X main.BuildCommit=$(BUILD_COMMIT)
 ifneq ($(strip $(VERSION)),)
 LDFLAGS += -X main.Version=$(VERSION)
 endif
@@ -29,8 +30,8 @@ clean:
 	rm -f $(BINARY)
 
 docker-build:
-	docker build --build-arg VERSION=$(VERSION) -t cups-web:latest .
+	docker build --build-arg VERSION=$(VERSION) --build-arg BUILD_COMMIT=$(BUILD_COMMIT) -t cups-web:latest .
 
 docker-build-web:
-	docker build --target web-runtime --build-arg VERSION=$(VERSION) -t cups-web:web .
+	docker build --target web-runtime --build-arg VERSION=$(VERSION) --build-arg BUILD_COMMIT=$(BUILD_COMMIT) -t cups-web:web .
 

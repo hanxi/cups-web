@@ -13,6 +13,7 @@ require (
 	github.com/phpdave11/gofpdf v1.4.2
 	golang.org/x/crypto v0.57.0
 	golang.org/x/image v0.46.0
+	golang.org/x/mod v0.41.0
 	golang.org/x/oauth2 v0.38.0
 	golang.org/x/text v0.42.0
 	modernc.org/sqlite v1.50.0

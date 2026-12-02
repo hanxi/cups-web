@@ -88,8 +88,9 @@ jobs:
           # 兼容性策略自动下载更高版本而再次引入 #49 的崩溃。
           GOTOOLCHAIN: local
           VERSION: ${{ steps.ver.outputs.version }}
+          BUILD_CHANNEL: ${{ github.ref_type == 'tag' && 'stable' || 'dev' }}
         run: |
-          go build -ldflags="-s -w -X main.Version=${VERSION}" -o cups-web-${{ matrix.suffix }} ./cmd/server
+          go build -ldflags="-s -w -X main.Version=${VERSION} -X main.BuildChannel=$BUILD_CHANNEL -X main.BuildCommit=$GITHUB_SHA" -o cups-web-${{ matrix.suffix }} ./cmd/server
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
@@ -143,6 +144,6 @@ jobs:
           draft: false
           prerelease: ${{ github.ref_type == 'branch' }}
           generate_release_notes: ${{ github.ref_type == 'tag' }}
-          body: ${{ github.ref_type == 'branch' && 'This is a pre-release build from branch **' || '' }}${{ github.ref_type == 'branch' && github.ref_name || '' }}${{ github.ref_type == 'branch' && '**.' || '' }}
+          body: ${{ github.ref_type == 'branch' && format('Development build from commit {0}. <!-- cups-web-commit={0} -->', github.sha) || '' }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

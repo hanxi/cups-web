@@ -206,6 +206,7 @@ func main() {
 	admin.Use(middleware.RequireSession)
 	admin.Use(middleware.RequireAdmin)
 	admin.Use(middleware.ValidateCSRF)
+	admin.HandleFunc("/version-check", versionCheckHandler).Methods("GET")
 	admin.HandleFunc("/users", adminListUsersHandler).Methods("GET")
 	admin.HandleFunc("/users", adminCreateUserHandler).Methods("POST")
 	admin.HandleFunc("/users/{id:[0-9]+}", adminUpdateUserHandler).Methods("PUT")

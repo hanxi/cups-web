@@ -198,6 +198,7 @@ cups-web/
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
+| GET | `/api/admin/version-check` | 检查 GitHub 更新。正式版比较 latest 的版本号，开发版比较 dev 发布说明中的提交。返回 channel、status（current / available / unknown），有更新时包含 targetVersion 和 releaseUrl。成功缓存 1 小时，无法判断时缓存 5 分钟。 |
 | GET/POST | `/api/admin/users` | 用户列表 / 创建 |
 | PUT/DELETE | `/api/admin/users/{id}` | 更新 / 删除（`admin` 禁止） |
 | GET | `/api/admin/print-records` | 全站记录 |

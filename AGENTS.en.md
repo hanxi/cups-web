@@ -198,6 +198,7 @@ Each item contains `name`, `uri`, `info`, `location`, and `makeAndModel`. `info`
 
 | Method | Path | Purpose |
 | --- | --- | --- |
+| GET | `/api/admin/version-check` | Check GitHub for updates. Stable builds compare the latest release version. Dev builds compare the commit recorded in the dev release notes. Returns channel and status (current / available / unknown), plus targetVersion and releaseUrl for updates. Results are cached for one hour, or five minutes for unknown results. |
 | GET/POST | `/api/admin/users` | List or create users |
 | PUT/DELETE | `/api/admin/users/{id}` | Update or delete users except the protected `admin` |
 | GET | `/api/admin/print-records` | Site-wide print records |

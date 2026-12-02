@@ -1,5 +1,6 @@
 {
   "ui": {
+    "update_available": "发现新版本（{version}）",
     "quality_draft": "草稿",
     "quality_standard": "标准",
     "quality_high": "高质量",

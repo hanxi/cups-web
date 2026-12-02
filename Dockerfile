@@ -87,7 +87,9 @@ WORKDIR /src
 #     形如 `v1.2.3` 的 tag 名；push master 分支时传入 `dev`。
 #   - 本地 `make docker-build` 会把 `git describe --tags --always --dirty` 透传进来。
 #   - 未指定时保持空字符串，让 main.Version 保持默认 "dev"，便于区分"未注入"与"注入失败"。
-ARG VERSION=""
+ARG VERSION="dev"
+ARG BUILD_CHANNEL=""
+ARG BUILD_COMMIT=""
 
 # copy go modules and source
 COPY go.mod go.sum ./
@@ -100,7 +102,7 @@ COPY --from=frontend-build /src/frontend/dist ./frontend/dist
 # Build the Go binary (frontend must be built before this step in CI/local)
 RUN CGO_ENABLED=0 GOOS=linux \
     go build \
-      -ldflags="-s -w -X main.Version=$VERSION" \
+      -ldflags="-s -w -X main.Version=$VERSION -X main.BuildChannel=$BUILD_CHANNEL -X main.BuildCommit=$BUILD_COMMIT" \
       -o /out/cups-web ./cmd/server
 
 # ═══════════════════════════════════════════════════════════════
