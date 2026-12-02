@@ -262,7 +262,9 @@ async function loadSession() {
       router.push('/print')
     } else {
       session.value = null
-      router.push('/login')
+      // 已在登录页时保留原地址，避免清掉 ?local=1 与 ?oidc_error=
+      await router.isReady()
+      if (router.currentRoute.value.path !== '/login') router.push('/login')
     }
   } catch (e) {
     session.value = null

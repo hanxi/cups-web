@@ -94,6 +94,10 @@ func main() {
 		log.Fatal("passkey 配置错误: ", err)
 	}
 
+	if err := initOIDC(os.Getenv); err != nil {
+		log.Fatal("oidc 配置错误: ", err)
+	}
+
 	r := mux.NewRouter()
 	// 全局安全中间件：安全响应头 + 基于 Sec-Fetch-Site 的跨源 CSRF 防护
 	// （Go 1.25 http.CrossOriginProtection，作为 double-submit 之外的纵深防御）。
@@ -113,6 +117,9 @@ func main() {
 	api.HandleFunc("/version", VersionHandler).Methods("GET")
 	// 公开的前端可读设置：登录前也要用来渲染，比如管理员配置的自定义 CSS（Issue #57）。
 	api.HandleFunc("/public-settings", publicSettingsHandler).Methods("GET")
+
+	// OIDC 登录（OIDC_ENABLED=true 才注册）：login 跳转 IdP，callback 换 token 并建会话。
+	registerOIDCRoutes(api)
 
 	protected := api.PathPrefix("").Subrouter()
 	// APIKeyAuth 位于 RequireSession 之前：识别到合法 key 时把归属 Session

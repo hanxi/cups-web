@@ -122,7 +122,8 @@ All routes have the `/api` prefix. Protected routes use `RequireSession` and `Va
 | GET | `/api/csrf` | Refresh CSRF token |
 | GET | `/api/session` | Query session |
 | GET | `/api/version` | Build version |
-| GET | `/api/auth/config` | `{passkeyEnabled}`; the login page renders from it |
+| GET | `/api/auth/config` | `{passkeyEnabled, oidcEnabled, localLogin, oidcButtonText}`; the login page renders from it |
+| GET | `/api/oidc/login` · `/api/oidc/callback` | OIDC sign-in redirect / callback. Registered only when `OIDC_ENABLED=true`; see [docs/en/oidc.md](docs/en/oidc.md) |
 | POST | `/api/passkey/login/begin` · `login/finish` | Passkey discoverable-credential sign-in (no username). Registered only when `PASSKEY_ENABLED=true` |
 
 ### Authenticated endpoints

@@ -59,6 +59,12 @@ func LoginHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// OIDC 开启后可限制本地登录：admin-only 仅放行 admin，false 全部拒绝。
+	if !oidcCfg.localLoginAllowed(strings.TrimSpace(req.Username)) {
+		writeJSONError(w, http.StatusForbidden, "local login disabled")
+		return
+	}
+
 	// 暴力破解防护：同一 IP+用户名连续失败过多则临时锁定。
 	key := loginKey(r, req.Username)
 	if ok, _ := loginAllowed(key); !ok {
@@ -160,6 +166,12 @@ func loadOrCreateGuest(r *http.Request) (store.User, bool) {
 		enabled = true
 		existing, err := store.GetUserByUsername(r.Context(), tx, guestUsername)
 		if err == nil {
+			// 保留账号必须是受保护的普通用户，否则拒绝签发访客会话，防止被提权。
+			if existing.Role != store.RoleUser || !existing.Protected {
+				log.Printf("[guest] 拒绝签发访客会话：guest 账号角色或保护标记异常")
+				enabled = false
+				return nil
+			}
 			user = existing
 			return nil
 		}

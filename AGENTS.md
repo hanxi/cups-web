@@ -122,7 +122,8 @@ cups-web/
 | GET | `/api/csrf` | 刷新 csrf token |
 | GET | `/api/session` | 查询会话 |
 | GET | `/api/version` | 构建版本号 |
-| GET | `/api/auth/config` | `{passkeyEnabled}`，登录页据此渲染 |
+| GET | `/api/auth/config` | `{passkeyEnabled, oidcEnabled, localLogin, oidcButtonText}`，登录页据此渲染 |
+| GET | `/api/oidc/login` · `/api/oidc/callback` | OIDC 登录跳转 / 回调，仅 `OIDC_ENABLED=true` 注册，见 [docs/oidc.md](docs/oidc.md) |
 | POST | `/api/passkey/login/begin` · `login/finish` | Passkey 可发现凭证登录（免用户名），仅 `PASSKEY_ENABLED=true` 注册 |
 
 ### 已登录用户接口

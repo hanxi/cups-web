@@ -701,7 +701,15 @@
     "passkey_cancelled": "Passkey sign-in was cancelled or timed out",
     "passkey_sign_in_failed": "Passkey sign-in failed",
     "passkey_delete_confirm": "Delete passkey {name}?",
-    "passkey_sign_in_hint": "Use your fingerprint, Face ID or device lock screen. No password needed."
+    "passkey_sign_in_hint": "Use your fingerprint, Face ID or device lock screen. No password needed.",
+    "sign_in_with_oidc": "Sign in with single sign-on",
+    "oidc_provider_unavailable": "The identity provider is unavailable. Try again later or contact an administrator.",
+    "oidc_invalid_state": "The sign-in session expired or is invalid. Please try again.",
+    "oidc_access_denied": "Sign-in was cancelled or denied by the identity provider.",
+    "oidc_not_allowed": "Your account is not allowed to use this application.",
+    "oidc_not_registered": "Your account is not registered here. Contact an administrator.",
+    "oidc_failed": "Single sign-on failed. Please try again or contact an administrator.",
+    "local_login_disabled": "Local sign-in is disabled. Use single sign-on."
   },
   "api": {
     "printer_connection_failed": "Cannot connect to the printer",

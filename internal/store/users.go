@@ -129,6 +129,10 @@ func UpdateUser(ctx context.Context, tx *sql.Tx, input UpdateUserInput) (User, e
 }
 
 func DeleteUser(ctx context.Context, tx *sql.Tx, id int64) error {
+	// 外键 PRAGMA 是逐连接的，连接池里其他连接未必开启级联，显式清理 OIDC 绑定。
+	if _, err := tx.ExecContext(ctx, "DELETE FROM oidc_identities WHERE user_id = ?", id); err != nil {
+		return err
+	}
 	res, err := tx.ExecContext(ctx, "DELETE FROM users WHERE id = ?", id)
 	if err != nil {
 		return err

@@ -182,6 +182,17 @@ func (s *Store) migrate(ctx context.Context) error {
 			FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
 		)`,
 		`CREATE INDEX IF NOT EXISTS idx_webauthn_credentials_user ON webauthn_credentials(user_id)`,
+		// OIDC 身份绑定：以 (issuer, subject) 而非用户名作为身份标识。
+		`CREATE TABLE IF NOT EXISTS oidc_identities (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			user_id INTEGER NOT NULL,
+			issuer TEXT NOT NULL,
+			subject TEXT NOT NULL,
+			created_at TEXT NOT NULL,
+			UNIQUE(issuer, subject),
+			FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
+		)`,
+		`CREATE INDEX IF NOT EXISTS idx_oidc_identities_user ON oidc_identities(user_id)`,
 		// Issue #128：用户命名的打印预置，同一用户内名称唯一。
 		`CREATE TABLE IF NOT EXISTS print_presets (
 			id INTEGER PRIMARY KEY AUTOINCREMENT,

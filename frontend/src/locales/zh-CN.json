@@ -701,7 +701,15 @@
     "passkey_cancelled": "Passkey 操作已取消或超时",
     "passkey_sign_in_failed": "Passkey 登录失败",
     "passkey_delete_confirm": "确定删除 Passkey「{name}」？",
-    "passkey_sign_in_hint": "使用指纹、Face ID 或设备锁屏密码，无需输入密码"
+    "passkey_sign_in_hint": "使用指纹、Face ID 或设备锁屏密码，无需输入密码",
+    "sign_in_with_oidc": "使用单点登录",
+    "oidc_provider_unavailable": "身份提供方暂不可用，请稍后重试或联系管理员",
+    "oidc_invalid_state": "登录会话已过期或无效，请重试",
+    "oidc_access_denied": "登录已被取消，或被身份提供方拒绝",
+    "oidc_not_allowed": "你的账号无权使用本应用",
+    "oidc_not_registered": "你的账号尚未在本应用注册，请联系管理员",
+    "oidc_failed": "单点登录失败，请重试或联系管理员",
+    "local_login_disabled": "本地登录已关闭，请使用单点登录"
   },
   "api": {
     "printer_connection_failed": "无法连接到打印机",
