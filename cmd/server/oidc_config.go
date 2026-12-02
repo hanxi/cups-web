@@ -40,7 +40,7 @@ func parseOIDCConfig(getenv func(string) string) (oidcConfig, error) {
 	if !cfg.Enabled {
 		return cfg, nil
 	}
-	cfg.Issuer = strings.TrimRight(strings.TrimSpace(getenv("OIDC_ISSUER")), "/")
+	cfg.Issuer = strings.TrimSpace(getenv("OIDC_ISSUER"))
 	cfg.ClientID = strings.TrimSpace(getenv("OIDC_CLIENT_ID"))
 	cfg.ClientSecret = strings.TrimSpace(getenv("OIDC_CLIENT_SECRET"))
 	cfg.RedirectURL = strings.TrimSpace(getenv("OIDC_REDIRECT_URL"))

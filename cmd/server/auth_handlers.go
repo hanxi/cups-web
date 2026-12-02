@@ -166,6 +166,12 @@ func loadOrCreateGuest(r *http.Request) (store.User, bool) {
 		enabled = true
 		existing, err := store.GetUserByUsername(r.Context(), tx, guestUsername)
 		if err == nil {
+			// 保留账号必须是受保护的普通用户，否则拒绝签发访客会话，防止被提权。
+			if existing.Role != store.RoleUser || !existing.Protected {
+				log.Printf("[guest] 拒绝签发访客会话：guest 账号角色或保护标记异常")
+				enabled = false
+				return nil
+			}
 			user = existing
 			return nil
 		}

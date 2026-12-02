@@ -25,7 +25,7 @@ func TestParseOIDCConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Issuer != "https://id.example.com" || !cfg.AutoCreate || cfg.UsernameClaim != "preferred_username" || len(cfg.Scopes) != 3 {
+	if cfg.Issuer != "https://id.example.com/" || !cfg.AutoCreate || cfg.UsernameClaim != "preferred_username" || len(cfg.Scopes) != 3 {
 		t.Fatalf("defaults wrong: %+v", cfg)
 	}
 	if _, err := parseOIDCConfig(envMap(map[string]string{"OIDC_ENABLED": "true"})); err == nil {
@@ -69,5 +69,24 @@ func TestClaimStrings(t *testing.T) {
 	}
 	if g := claimStrings("x"); len(g) != 1 || g[0] != "x" {
 		t.Fatalf("got %v", g)
+	}
+}
+
+func TestMergeUserInfoClaims(t *testing.T) {
+	raw := map[string]any{"sub": "a", "email": "x@y"}
+	mergeUserInfoClaims(raw, map[string]any{"email": "evil", "groups": []any{"g"}})
+	if raw["email"] != "x@y" || raw["groups"] == nil {
+		t.Fatalf("merge wrong: %v", raw)
+	}
+}
+
+func TestIsReservedUsername(t *testing.T) {
+	for _, n := range []string{"guest", "Guest", "ADMIN"} {
+		if !isReservedUsername(n) {
+			t.Errorf("%s should be reserved", n)
+		}
+	}
+	if isReservedUsername("alice") {
+		t.Error("alice not reserved")
 	}
 }

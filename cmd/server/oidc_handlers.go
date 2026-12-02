@@ -179,13 +179,12 @@ func oidcCallbackHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	// 部分 IdP 的 ID Token 不带 profile / groups，补查 userinfo（失败不致命）。
 	if ui, err := p.UserInfo(ctx, oauth2.StaticTokenSource(tok)); err == nil {
+		// OIDC Core §5.3.2：UserInfo 的 sub 必须与 ID Token 一致才可采用。
 		var extra map[string]any
-		if ui.Claims(&extra) == nil {
-			for k, v := range extra {
-				if _, ok := raw[k]; !ok {
-					raw[k] = v
-				}
-			}
+		if ui.Subject == idt.Subject && ui.Claims(&extra) == nil {
+			mergeUserInfoClaims(raw, extra)
+		} else if ui.Subject != idt.Subject {
+			log.Printf("[oidc] userinfo sub mismatch, ignoring userinfo claims")
 		}
 	}
 	claims := oidcClaims{Subject: idt.Subject, Raw: raw, Groups: claimStrings(raw["groups"])}
@@ -259,6 +258,9 @@ func resolveOIDCUser(ctx context.Context, issuer string, c oidcClaims) (store.Us
 			if i > 1 {
 				name = fmt.Sprintf("%s-%d", base, i)
 			}
+			if isReservedUsername(name) {
+				continue
+			}
 			if _, err := store.GetUserByUsername(ctx, tx, name); err == nil {
 				continue
 			} else if !errors.Is(err, sql.ErrNoRows) {
@@ -284,6 +286,20 @@ func resolveOIDCUser(ctx context.Context, issuer string, c oidcClaims) (store.Us
 		return store.User{}, "internal_error"
 	}
 	return user, errCode
+}
+
+// mergeUserInfoClaims 只补齐 ID Token 里缺失的 claim，不覆盖已有值。
+func mergeUserInfoClaims(raw, extra map[string]any) {
+	for k, v := range extra {
+		if _, ok := raw[k]; !ok {
+			raw[k] = v
+		}
+	}
+}
+
+// isReservedUsername 判断是否为保留账号名（不区分大小写）。
+func isReservedUsername(name string) bool {
+	return strings.EqualFold(name, guestUsername) || strings.EqualFold(name, "admin")
 }
 
 func sanitizeUsername(s string) string {
