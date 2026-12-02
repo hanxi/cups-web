@@ -8,6 +8,17 @@ import { appendPhotoUploads, isPhotoFile } from '../utils/photo-upload.js'
 import * as printSettings from '../utils/print-settings.js'
 import { i18n } from '../i18n.js'
 
+const printComponentStubs = {
+  FileUpload: {},
+  IdCardUpload: {},
+  PrintPreview: {},
+  FontMissingModal: {},
+  PrintOptions: {},
+  PrintPresets: {},
+  PrintRecordList: {},
+  PrinterStatus: {}
+}
+
 test('single, combined and batch photos submit originals even when a PDF preview exists', async () => {
   const { descriptor } = parse(readFileSync(new URL('./PrintView.vue', import.meta.url), 'utf8'))
   const script = compileScript(descriptor, { id: 'photo-print-view-test' }).content
@@ -28,7 +39,7 @@ test('single, combined and batch photos submit originals even when a PDF preview
       readError: async () => 'error', isOfficeFile: () => false, isOFDFile: () => false,
       paperDimensions: () => ({ width: 152, height: 102 }),
       formatFileSize: () => '', printerLabel: () => '', printerDescription: () => '',
-      FileUpload: {}, IdCardUpload: {}, PrintPreview: {}, PrintOptions: {}, PrintPresets: {}, PrintRecordList: {}, PrinterStatus: {}
+      ...printComponentStubs
     })
     const scope = effectScope()
     const state = scope.run(() => component.setup({}, { expose: () => {}, emit: () => {} }))
@@ -114,7 +125,7 @@ test('print settings are remembered after printing and restored per printer (iss
     readError: async () => 'error', isOfficeFile: () => false, isOFDFile: () => false,
     paperDimensions: () => ({ width: 210, height: 297 }),
     formatFileSize: () => '', printerLabel: () => '', printerDescription: () => '',
-    FileUpload: {}, IdCardUpload: {}, PrintPreview: {}, PrintOptions: {}, PrintPresets: {}, PrintRecordList: {}, PrinterStatus: {}
+    ...printComponentStubs
   })
   const create = () => {
     mounted.length = 0
