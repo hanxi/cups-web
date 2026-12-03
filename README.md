@@ -583,6 +583,8 @@ Docker 默认卷映射：
 3. 预览转换后的 PDF、调整打印参数
 4. 确认提交，系统自动落库并下发到 CUPS
 
+> 打印前可以用 PDF 工作台合并、拆分、裁剪或压缩 PDF。浏览器在本机处理文件，生成的 PDF 可以上传到 CUPS Web 打印。[PDF 工作台（GitHub）](https://github.com/hanxi/pdf-workbench)
+
 ### 管理员功能
 
 - **用户管理**：创建、编辑、删除；默认 `admin` 账号不可删除、不可改名、角色固定

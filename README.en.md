@@ -574,6 +574,8 @@ The following mounts support USB printer discovery and hot-plugging.
 3. Preview the PDF and adjust the print settings.
 4. Submit the job. CUPS Web saves the record and sends the job to CUPS.
 
+> Use PDF Workbench to merge, split, crop, or compress PDFs before printing. Your browser processes the files on your device, and you can upload the resulting PDF to CUPS Web. [PDF Workbench on GitHub](https://github.com/hanxi/pdf-workbench)
+
 ### Administrator Features
 
 - **User management** creates, edits, and deletes users. The default `admin` account keeps its name and role.

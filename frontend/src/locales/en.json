@@ -510,6 +510,7 @@
     "click_or_drag_files_here_to_upload": "Click or drag files here to upload",
     "click_or_drag_files_to_upload": "Click or drag files to upload",
     "supports_pdf_word_excel_powerpoint_ofd_and_images_multiple_images": "Supports PDF, Word, Excel, PowerPoint, OFD and images (multiple images allowed)",
+    "prepare_pdf_with_pdf_workbench": "Merge, split or crop PDFs with PDF Workbench",
     "total_2": "Total",
     "merging_images": "Merging images…",
     "converting_to_pdf": "Converting to PDF…",

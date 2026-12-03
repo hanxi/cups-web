@@ -510,6 +510,7 @@
     "click_or_drag_files_here_to_upload": "点击或拖拽上传文件",
     "click_or_drag_files_to_upload": "点击或拖拽文件上传",
     "supports_pdf_word_excel_powerpoint_ofd_and_images_multiple_images": "支持 PDF、Word、Excel、PPT、OFD、图片等格式（可多选图片）",
+    "prepare_pdf_with_pdf_workbench": "用 PDF 工作台合并、拆分或裁剪 PDF",
     "total_2": "共",
     "merging_images": "正在合并图片…",
     "converting_to_pdf": "正在转换为 PDF…",

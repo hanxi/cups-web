@@ -42,6 +42,17 @@
         </div>
       </div>
 
+      <a
+        v-if="!selectedFile && !displayName"
+        href="https://github.com/hanxi/pdf-workbench"
+        target="_blank"
+        rel="noopener noreferrer"
+        class="inline-flex items-center gap-1.5 text-xs text-muted hover:text-primary underline underline-offset-2"
+      >
+        <UIcon name="i-lucide-external-link" class="size-3.5 shrink-0" aria-hidden="true" />
+        {{ t('ui.prepare_pdf_with_pdf_workbench') }}
+      </a>
+
       <!-- 状态 + 操作合并成一行；仅在需要时显示 -->
       <div
         v-if="selectedFile || isMultiImage || converting"
