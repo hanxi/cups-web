@@ -325,7 +325,21 @@ func runScanimage(ctx context.Context, logBuf *scanBuffer, device, mode string, 
 	if err := cmd.Run(); err != nil {
 		return fmt.Errorf("scanimage 失败: %w", err)
 	}
+	if format == "png" && isM1136Scanner(device) {
+		trimmedRows, err := repairM1136ScanPNG(ctx, outputPath, dpi)
+		if err != nil {
+			return fmt.Errorf("M1136 扫描 PNG 不完整: %w", err)
+		}
+		if trimmedRows > 0 {
+			fmt.Fprintf(logBuf, "warn: M1136 扫描 PNG 缺少末尾 %d 行，已保存实际收到的完整像素行\n", trimmedRows)
+		}
+	}
 	return nil
+}
+
+func isM1136Scanner(device string) bool {
+	model, _, _ := strings.Cut(device, "?")
+	return model == "hpaio:/usb/HP_LaserJet_Professional_M1136_MFP"
 }
 
 // buildScanGeometryArgs 探测设备的几何选项并返回需要追加给 scanimage 的参数。
@@ -373,8 +387,7 @@ func buildScanGeometryArgs(ctx context.Context, logBuf *scanBuffer, device strin
 	}
 	if x, okX := maxOf("x"); okX {
 		if y, okY := maxOf("y"); okY {
-			model, _, _ := strings.Cut(device, "?")
-			if model == "hpaio:/usb/HP_LaserJet_Professional_M1136_MFP" {
+			if isM1136Scanner(device) {
 				// M1136 报告的 381 mm 会导致截断，实扫验证了 A4 高度 297 mm (issue #136)。
 				const maxHeightMM = 297
 				if height, err := strconv.ParseFloat(y, 64); err == nil && height > maxHeightMM {
