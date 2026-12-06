@@ -260,7 +260,9 @@ Each `customDebs[]` item is an informational `CustomDebPackage` with `filename`,
 | Field | Type | Purpose |
 | --- | --- | --- |
 | `file` | file | File to print |
-| `printer` | string | Printer URI |
+| `files` | file, repeatable | Upload 1–100 photos. Use either `file` or `files`. |
+| `preset_name` | string | Optional name of a preset owned by the current account. See the [rules and examples](docs/en/print-preset-api.md). |
+| `printer` | string | Printer URI. Can come from the preset's `printerUri`. |
 | `sides` | `one-sided` / `two-sided-long-edge` / `two-sided-short-edge` | Simplex, long-edge duplex, or short-edge duplex. Takes precedence over `duplex`. |
 | `duplex` | `"true"` / `"false"` | Compatibility field. Without `sides`, true means long-edge duplex. |
 | `color` | `"true"` / `"false"` | Color output |
@@ -272,10 +274,17 @@ Each `customDebs[]` item is an informational `CustomDebPackage` with `filename`,
 | `media_source` | string | Input tray. Omit `auto`. |
 | `print_scaling` | `auto` / `auto-fit` / `fit` / `fill` / `none` / numeric `10`–`400` | Scaling. A number is a custom percentage. |
 | `page_range` | string | Page range |
-| `page_set` | `all` / `odd` / `even` | Page subset. Omit `all`. |
+| `page_set` | `all` / `odd` / `even` / `even-reverse` | Page subset. Omit `all`. |
 | `mirror` | `"true"` / `"false"` | Mirror output |
+| `invert` | `"true"` / `"false"` | Invert photo colors |
 | `compress_images` | `"true"` / `"false"` | Opt-in image compression during conversion. Each encoded image is at most 800,000 bytes. |
-| `number_up` | `1`–`16` | N-up. Omit `1`. |
+| `photo_date_watermark` | `"true"` / `"false"` | Photo date watermark |
+| `watermark_text` | string | Text watermark. An empty string clears the inherited watermark. |
+| `allow_font_fallback` | `"true"` / `"false"` | Allow font fallback for this request. System settings can also enable it globally. |
+| `per_page` | `1` / `2` / `4` / `6` / `9` | Number of photos per page. Defaults to one. |
+| `rotations` | Comma-separated `0` / `90` / `180` / `270` | Rotation in degrees for each photo. Defaults to zero for every photo. |
+| `name` | string | File name of the PDF created from multiple photos |
+| `number_up` | `1` / `2` / `4` / `6` / `9` / `16` | N-up. Omit `1`. |
 | `number_up_layout` | `lrtb` / `rltb` / `tblr` / `tbrl` | N-up order |
 | `page_border` | `single` / `none` | N-up borders |
 

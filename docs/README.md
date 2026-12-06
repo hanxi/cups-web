@@ -16,5 +16,6 @@
 | [passkey.md](passkey.md) | Passkey 登录：前置条件、环境变量、可发现凭证与防锁死设计 |
 | [conventions.md](conventions.md) | 常见开发任务步骤模板（新增 API/DB/页面/文件类型/驱动）、调试测试、Go/Vue 代码风格、Git 提交约定 |
 | [printer-options.md](printer-options.md) | 驱动纸张、无边距、介质与质量选项，参数快照及照片队列批量执行（issue #122） |
+| [print-preset-api.md](print-preset-api.md) | 按名称使用打印预置，包含认证、参数覆盖、切换打印机及 curl 示例 |
 | [windows-shared-printer.md](windows-shared-printer.md) | 将 Windows SMB 共享添加到 CUPS，配置打印专用账号、驱动与 Docker 桥接网络，验证打印链路 |
 | [界面截图](screenshots/README.md) | 桌面、平板和手机上的全部页面，以及打印模式和定时任务表单 |

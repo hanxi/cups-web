@@ -211,6 +211,8 @@ API keys let integrations such as WeChat, Feishu, or DingTalk bots and home auto
 curl -H "Authorization: Bearer cw_XXXXXXXX" https://your-host/api/printers
 ```
 
+Automation scripts can upload a file to `POST /api/print` with `preset_name` to use a print preset saved by the account. See [Using print presets through the API](docs/en/print-preset-api.md) for examples of finding presets, overriding settings, switching printers, and uploading multiple photos.
+
 ## 🛠️ Technology Stack
 
 - **Backend** uses Go 1.26, Gorilla Mux, and SQLite through the pure Go `modernc.org/sqlite` driver.

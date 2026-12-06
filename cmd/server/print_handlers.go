@@ -53,6 +53,9 @@ func printHandler(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, 400, "文件数量无效")
 		return
 	}
+	if !applyRequestedPrintPreset(w, r) {
+		return
+	}
 	fh := headers[0]
 	file, err := fh.Open()
 	if err != nil {

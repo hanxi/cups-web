@@ -211,6 +211,8 @@ docker exec cups driver-remove canon-ufr2
 curl -H "Authorization: Bearer cw_XXXXXXXX" https://your-host/api/printers
 ```
 
+自动化脚本可以向 `POST /api/print` 上传文件并提交 `preset_name`，直接套用该账号保存的打印预置。参见[通过 API 使用打印预置](docs/print-preset-api.md)，其中包含查找预置、覆盖参数、切换打印机和批量上传照片的示例。
+
 ## 🛠️ 技术栈
 
 - **后端**：Go 1.26 · Gorilla Mux · SQLite（`modernc.org/sqlite`，纯 Go 实现，无需 CGO）

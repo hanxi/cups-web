@@ -16,7 +16,7 @@ const stylesheetPath = `assets/style.${stylesheetVersion}.css`
 
 const groups = [
   ['开始使用', 'Getting started', ['quick-start', 'configuration', 'usage', 'windows-shared-printer', 'reverse-proxy', 'faq', 'screenshots']],
-  ['打印与运维', 'Printing and operations', ['printer-options', 'driver-management', 'pdf-pipeline', 'container-startup']],
+  ['打印与运维', 'Printing and operations', ['printer-options', 'print-preset-api', 'driver-management', 'pdf-pipeline', 'container-startup']],
   ['开发与构建', 'Development and builds', ['reference', 'architecture', 'conventions', 'docker-build']]
 ]
 
