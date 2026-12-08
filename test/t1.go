@@ -29,7 +29,7 @@ func makeRequest() ([]byte, error) {
 	m.Operation.Add(goipp.MakeAttribute("attributes-charset",
 		goipp.TagCharset, goipp.String("utf-8")))
 	m.Operation.Add(goipp.MakeAttribute("attributes-natural-language",
-		goipp.TagLanguage, goipp.String("en-US")))
+		goipp.TagLanguage, goipp.String("en-us")))
 	m.Operation.Add(goipp.MakeAttribute("printer-uri",
 		goipp.TagURI, goipp.String(uri)))
 	m.Operation.Add(goipp.MakeAttribute("requested-attributes",

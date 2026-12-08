@@ -71,6 +71,9 @@ func TestUnixSocketOperations(t *testing.T) {
 		}
 		document, _ := io.ReadAll(reader)
 		op := goipp.Op(req.Code)
+		if language := operationString(&req, "attributes-natural-language"); language != "en-us" {
+			t.Errorf("%v attributes-natural-language = %q, want en-us", op, language)
+		}
 		requests <- observedRequest{op, operationString(&req, "printer-uri"), r.URL.Path,
 			operationString(&req, "requesting-user-name"), string(document), operationString(&req, "job-id")}
 		resp := goipp.NewResponse(req.Version, goipp.StatusOk, req.RequestID)

@@ -44,7 +44,7 @@ func main() {
 	req.Operation.Add(goipp.MakeAttribute("attributes-charset",
 		goipp.TagCharset, goipp.String("utf-8")))
 	req.Operation.Add(goipp.MakeAttribute("attributes-natural-language",
-		goipp.TagLanguage, goipp.String("en-US")))
+		goipp.TagLanguage, goipp.String("en-us")))
 	req.Operation.Add(goipp.MakeAttribute("printer-uri",
 		goipp.TagURI, goipp.String(PrinterURL)))
 	req.Operation.Add(goipp.MakeAttribute("requesting-user-name",

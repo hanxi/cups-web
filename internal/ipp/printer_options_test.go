@@ -179,6 +179,9 @@ func TestIPPOptionsFallbackAndCollectionEncoding(t *testing.T) {
 		}
 		rsp := goipp.NewResponse(goipp.DefaultVersion, goipp.StatusOk, 1)
 		if goipp.Op(req.Code) == goipp.OpGetPrinterAttributes {
+			if language := operationString(&req, "attributes-natural-language"); language != "en-us" {
+				t.Errorf("Get-Printer-Attributes attributes-natural-language = %q, want en-us", language)
+			}
 			requested := operationString(&req, "requested-attributes")
 			found := false
 			for _, a := range req.Operation {

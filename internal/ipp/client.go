@@ -16,6 +16,9 @@ import (
 	goipp "github.com/OpenPrinting/goipp"
 )
 
+// RFC 8011 requires lowercase naturalLanguage values.
+const attributesNaturalLanguage = "en-us"
+
 // PrintJobOptions holds all optional parameters for a print job.
 type PrintJobOptions struct {
 	DriverOptions DriverOptions
@@ -57,7 +60,7 @@ func SendPrintJob(printerURI string, r io.Reader, mime string, username string, 
 
 	req := goipp.NewRequest(goipp.DefaultVersion, goipp.OpPrintJob, 1)
 	req.Operation.Add(goipp.MakeAttribute("attributes-charset", goipp.TagCharset, goipp.String("utf-8")))
-	req.Operation.Add(goipp.MakeAttribute("attributes-natural-language", goipp.TagLanguage, goipp.String("en-US")))
+	req.Operation.Add(goipp.MakeAttribute("attributes-natural-language", goipp.TagLanguage, goipp.String(attributesNaturalLanguage)))
 	req.Operation.Add(goipp.MakeAttribute("printer-uri", goipp.TagURI, goipp.String(ippURI)))
 	if username != "" {
 		req.Operation.Add(goipp.MakeAttribute("requesting-user-name", goipp.TagName, goipp.String(username)))
@@ -401,7 +404,7 @@ func GetPrinterAttributes(printerURI string) (*PrinterInfo, error) {
 
 	req := goipp.NewRequest(goipp.DefaultVersion, goipp.OpGetPrinterAttributes, 1)
 	req.Operation.Add(goipp.MakeAttribute("attributes-charset", goipp.TagCharset, goipp.String("utf-8")))
-	req.Operation.Add(goipp.MakeAttribute("attributes-natural-language", goipp.TagLanguage, goipp.String("en-US")))
+	req.Operation.Add(goipp.MakeAttribute("attributes-natural-language", goipp.TagLanguage, goipp.String(attributesNaturalLanguage)))
 	req.Operation.Add(goipp.MakeAttribute("printer-uri", goipp.TagURI, goipp.String(ippURI)))
 	req.Operation.Add(goipp.MakeAttribute("requested-attributes", goipp.TagKeyword, goipp.String("all")))
 
@@ -600,7 +603,7 @@ func listPrintersIPP(hostOnly string) ([]Printer, error) {
 
 	req := goipp.NewRequest(goipp.DefaultVersion, goipp.OpCupsGetPrinters, 1)
 	req.Operation.Add(goipp.MakeAttribute("attributes-charset", goipp.TagCharset, goipp.String("utf-8")))
-	req.Operation.Add(goipp.MakeAttribute("attributes-natural-language", goipp.TagLanguage, goipp.String("en-US")))
+	req.Operation.Add(goipp.MakeAttribute("attributes-natural-language", goipp.TagLanguage, goipp.String(attributesNaturalLanguage)))
 	// 只点名列表要用的属性：不写 requested-attributes 时 CUPS 会给每台打印机
 	// 回上百个属性，队列多了纯属浪费带宽和解析时间。
 	var wanted goipp.Values
@@ -799,7 +802,7 @@ func ListActiveJobs(host string) ([]Job, error) {
 
 	req := goipp.NewRequest(goipp.DefaultVersion, goipp.OpGetJobs, 1)
 	req.Operation.Add(goipp.MakeAttribute("attributes-charset", goipp.TagCharset, goipp.String("utf-8")))
-	req.Operation.Add(goipp.MakeAttribute("attributes-natural-language", goipp.TagLanguage, goipp.String("en-US")))
+	req.Operation.Add(goipp.MakeAttribute("attributes-natural-language", goipp.TagLanguage, goipp.String(attributesNaturalLanguage)))
 	req.Operation.Add(goipp.MakeAttribute("printer-uri", goipp.TagURI, goipp.String(ippURI)))
 	req.Operation.Add(goipp.MakeAttribute("which-jobs", goipp.TagKeyword, goipp.String("not-completed")))
 	req.Operation.Add(goipp.MakeAttribute("my-jobs", goipp.TagBoolean, goipp.Boolean(false)))
@@ -927,7 +930,7 @@ func CancelJob(printerURI string, jobID int, username string) error {
 
 	req := goipp.NewRequest(goipp.DefaultVersion, goipp.OpCancelJob, 1)
 	req.Operation.Add(goipp.MakeAttribute("attributes-charset", goipp.TagCharset, goipp.String("utf-8")))
-	req.Operation.Add(goipp.MakeAttribute("attributes-natural-language", goipp.TagLanguage, goipp.String("en-US")))
+	req.Operation.Add(goipp.MakeAttribute("attributes-natural-language", goipp.TagLanguage, goipp.String(attributesNaturalLanguage)))
 	req.Operation.Add(goipp.MakeAttribute("printer-uri", goipp.TagURI, goipp.String(ippURI)))
 	req.Operation.Add(goipp.MakeAttribute("job-id", goipp.TagInteger, goipp.Integer(jobID)))
 	if username != "" {

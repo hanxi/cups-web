@@ -311,7 +311,7 @@ func getIPPPrinterOptions(ctx context.Context, uri string) (PrinterOptions, erro
 	opts := PrinterOptions{PaperSizes: []PrinterChoice{}, MediaTypes: []PrinterChoice{}, Qualities: []PrinterChoice{}, Source: "ipp"}
 	req := goipp.NewRequest(goipp.DefaultVersion, goipp.OpGetPrinterAttributes, 1)
 	req.Operation.Add(goipp.MakeAttribute("attributes-charset", goipp.TagCharset, goipp.String("utf-8")))
-	req.Operation.Add(goipp.MakeAttribute("attributes-natural-language", goipp.TagLanguage, goipp.String("en-US")))
+	req.Operation.Add(goipp.MakeAttribute("attributes-natural-language", goipp.TagLanguage, goipp.String(attributesNaturalLanguage)))
 	req.Operation.Add(goipp.MakeAttribute("printer-uri", goipp.TagURI, goipp.String(httpToIppURI(uri))))
 	var wanted goipp.Values
 	for _, name := range []string{"media-supported", "media-default", "media-col-database", "media-col-default", "media-type-supported", "media-type-default", "print-quality-supported", "print-quality-default"} {
