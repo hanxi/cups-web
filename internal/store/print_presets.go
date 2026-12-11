@@ -106,6 +106,15 @@ func GetPrintPreset(ctx context.Context, tx *sql.Tx, id, userID int64) (PrintPre
 	return scanPrintPreset(row)
 }
 
+// GetAdminPrintPreset resolves the shared default only while its owner is an administrator.
+func GetAdminPrintPreset(ctx context.Context, tx *sql.Tx, id int64) (PrintPreset, error) {
+	row := tx.QueryRowContext(ctx, `SELECT
+		p.id, p.user_id, p.name, p.settings_json, p.created_at, p.updated_at
+		FROM print_presets p JOIN users u ON u.id = p.user_id
+		WHERE p.id = ? AND u.role = ?`, id, RoleAdmin)
+	return scanPrintPreset(row)
+}
+
 func scanPrintPreset(s scanner) (PrintPreset, error) {
 	var p PrintPreset
 	err := s.Scan(&p.ID, &p.UserID, &p.Name, &p.SettingsJSON, &p.CreatedAt, &p.UpdatedAt)

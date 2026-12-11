@@ -106,6 +106,7 @@ test('print settings are remembered after printing and restored per printer (iss
   const storage = new Map()
   const browser = { localStorage: { getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value) } }
   const mounted = []
+  let siteDefault = null
   const component = runInNewContext(script.replace(/^import .*$/gm, '').replace('export default', 'const component =') + '\ncomponent', {
     ref, computed, watch, onMounted: fn => mounted.push(fn), onUnmounted: () => {},
     useI18n: () => i18n.global,
@@ -120,6 +121,7 @@ test('print settings are remembered after printing and restored per printer (iss
       ok: true,
       json: async () => url === '/api/printers'
         ? [{ uri: 'ipp://h/printers/a' }, { uri: 'ipp://h/printers/b' }]
+        : url === '/api/print-default' ? { preset: siteDefault }
         : url === '/api/print-records' ? [] : url.startsWith('/api/printer-info') ? { mediaSourceSupported: ['tray-1'] } : { ok: true, pages: 1, jobId: '1' }
     }),
     readError: async () => 'error', isOfficeFile: () => false, isOFDFile: () => false,
@@ -127,10 +129,10 @@ test('print settings are remembered after printing and restored per printer (iss
     formatFileSize: () => '', printerLabel: () => '', printerDescription: () => '',
     ...printComponentStubs
   })
-  const create = () => {
+  const create = (username = 'alice') => {
     mounted.length = 0
     const scope = effectScope()
-    const state = scope.run(() => component.setup({ session: { username: 'alice' } }, { expose: () => {}, emit: () => {} }))
+    const state = scope.run(() => component.setup({ session: { username } }, { expose: () => {}, emit: () => {} }))
     return { state, scope }
   }
 
@@ -190,5 +192,61 @@ test('print settings are remembered after printing and restored per printer (iss
     assert.equal(JSON.stringify(second.state.driverOptions.value), '{}', 'driver options from another printer are not restored')
   } finally {
     second.scope.stop()
+  }
+
+  const sharedSettings = {
+    printerUri: 'ipp://h/printers/b',
+    copies: 3,
+    watermarkText: 'Shared',
+    mediaSource: 'tray-1',
+    driverOptions: { pageSize }
+  }
+  siteDefault = { id: 1, name: 'Office', settings: sharedSettings }
+  const guest = create('guest')
+  try {
+    await mounted[0]()
+    const s = guest.state
+    assert.equal(s.canManagePresets.value, false)
+    assert.equal(s.printer.value, sharedSettings.printerUri)
+    assert.equal(s.copies.value, 3)
+    assert.equal(s.mediaSource.value, 'tray-1')
+    assert.equal(s.driverOptions.value.pageSize.value, 'A4')
+
+    s.onPrinterSelect('ipp://h/printers/a')
+    s.pageRange.value = '2'
+    s.copies.value = 4
+    s.resetPrintSettings()
+    assert.equal(s.printer.value, sharedSettings.printerUri)
+    assert.equal(s.copies.value, 3)
+    assert.equal(s.pageRange.value, '')
+    assert.equal(s.driverOptions.value.pageSize.value, 'A4')
+
+    s.switchMode('invoice')
+    assert.equal(s.printer.value, 'ipp://h/printers/a')
+    assert.equal(s.copies.value, 2)
+    assert.equal(s.watermarkText.value, '')
+    s.switchMode('standard')
+    assert.equal(s.printer.value, sharedSettings.printerUri)
+    assert.equal(s.copies.value, 3)
+    assert.equal(s.watermarkText.value, 'Shared')
+
+    const pending = s.loadDefaultPreset()
+    s.updateDefaultPreset(null)
+    await pending
+    assert.equal(s.defaultPreset.value, null)
+  } finally {
+    guest.scope.stop()
+  }
+
+  siteDefault = { ...siteDefault, settings: { ...sharedSettings, printerUri: 'ipp://h/printers/missing' } }
+  const missingQueue = create()
+  try {
+    await mounted[0]()
+    assert.equal(missingQueue.state.printer.value, 'ipp://h/printers/a')
+    assert.equal(missingQueue.state.copies.value, 3)
+    assert.equal(missingQueue.state.mediaSource.value, 'auto')
+    assert.equal(JSON.stringify(missingQueue.state.driverOptions.value), '{}')
+  } finally {
+    missingQueue.scope.stop()
   }
 })

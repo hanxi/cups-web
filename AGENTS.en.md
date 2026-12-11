@@ -165,6 +165,7 @@ All routes have the `/api` prefix. Protected routes use `RequireSession` and `Va
 | GET | `/api/print-presets` | List the caller's presets (issue #128). Guests receive 403. |
 | POST | `/api/print-presets` | Create `{name, settings}`. Duplicate names return 409. Limit 20 per user. |
 | PUT/DELETE | `/api/print-presets/{id}` | Owner-only rename, overwrite of optional fields, or deletion |
+| GET | `/api/print-default` | Return `{preset}`, including for guests. `preset` is `null` when no default is configured. |
 
 #### Asynchronous scan jobs (issue #111)
 
@@ -203,6 +204,7 @@ Each item contains `name`, `uri`, `info`, `location`, and `makeAndModel`. `info`
 | PUT/DELETE | `/api/admin/users/{id}` | Update or delete users except the protected `admin` |
 | GET | `/api/admin/print-records` | Site-wide print records |
 | GET/PUT | `/api/admin/settings` | System settings |
+| PUT | `/api/admin/print-default` | Send `{presetId}` to set your own preset as the site default, or `0` to clear it. |
 | POST | `/api/admin/cleanup` | Manual cleanup |
 | GET | `/api/admin/drivers` | Driver list and status |
 | POST | `/api/admin/drivers/install` | Asynchronous install. Returns `202` and `jobId`. |
@@ -361,7 +363,8 @@ Key-value table. Current keys are `retention_days` (`0` means keep forever), `sa
 | `settings_json` | TEXT | Frontend settings snapshot, JSON object up to 16 KB |
 | `created_at` / `updated_at` | TEXT | RFC3339 UTC |
 
-- Last settings live in browser localStorage under `print_settings_last`. They are written after successful standard printing and omit watermark content and page ranges. Named presets persist to the database. The shared guest account cannot use presets.
+- Last settings live in browser localStorage under `print_settings_last`. They are written after successful standard printing and omit watermark content and page ranges. Named presets persist to the database. The shared guest account cannot use personal presets.
+- The site default uses `settings.print_default_preset_id` to reference a preset shared by its administrator. On opening, the standard print page applies it before considering the browser's last settings. Reads require the preset to exist and still belong to an administrator. New visits use the latest settings from the shared preset. The default pre-fills the browser form. API callers supply their own parameters.
 - The server checks the object type and size. The field allowlist lives in `frontend/src/utils/print-settings.js::sanitizePrintSettings`. Applying a preset uses factory defaults for missing or invalid values. `/api/print` remains the authoritative validation boundary. Update the allowlist and `DEFAULT_PRINT_SETTINGS` when adding print parameters.
 - `driverOptions` holds queue-specific attribute/value pairs. Store it alongside `printerUri` and restore it only for that printer. When changing printers, clear the options and increment `driverRematchKey` so `PrinterMediaOptions` matches the paper again. `/api/print` rejects options from another queue.
 

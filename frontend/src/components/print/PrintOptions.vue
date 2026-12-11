@@ -75,7 +75,7 @@
           v-show="showAdvanced"
         >
           <div class="space-y-4 pt-3">
-            <PrinterMediaOptions :printer-uri="printerUri" :driver-options="driverOptions" :rematch-key="driverRematchKey"
+            <PrinterMediaOptions :key="driverOptionsKey" :printer-uri="printerUri" :driver-options="driverOptions" :rematch-key="driverRematchKey"
               :paper-size="paperSize" :paper-type="paperType" :paper-size-items="paperSizeItems" :paper-type-items="paperTypeItems"
               @update:driver-options="$emit('update:driverOptions', $event)"
               @update:paper-size="$emit('update:paperSize', $event)" @update:paper-type="$emit('update:paperType', $event)" />
@@ -201,6 +201,7 @@ const { t } = useI18n()
 
 const props = defineProps({
   printerUri: { type: String, default: '' },
+  driverOptionsKey: { type: String, default: '' },
   driverOptions: { type: Object, default: () => ({}) },
   isColor: { type: Boolean, default: true },
   invert: { type: Boolean, default: false },

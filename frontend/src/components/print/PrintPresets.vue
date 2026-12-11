@@ -31,6 +31,14 @@
         <div class="p-6 space-y-4">
           <h3 class="text-lg font-semibold flex items-center gap-2">
             <UIcon name="i-lucide-bookmark" class="w-5 h-5 text-primary" /> {{ t('ui.manage_presets') }} </h3>
+          <div v-if="canSetDefault" class="space-y-2 text-sm">
+            <p class="text-muted">{{ t('ui.shared_print_default_help') }}</p>
+            <div v-if="defaultPreset" class="flex flex-wrap items-center gap-2">
+              <span class="min-w-0 break-all">{{ t('ui.shared_print_default_current', { name: defaultPreset.name }) }}</span>
+              <UButton size="xs" variant="outline" color="neutral" :loading="savingDefault" :disabled="busyId !== 0"
+                @click="setDefault(0)">{{ t('ui.clear_shared_print_default') }}</UButton>
+            </div>
+          </div>
           <p v-if="presets.length === 0" class="text-sm text-muted">{{ t('ui.no_saved_presets') }}</p>
           <ul v-else class="divide-y divide-default border border-default rounded-lg">
             <li v-for="p in presets" :key="p.id" class="flex items-center gap-2 p-2">
@@ -42,9 +50,12 @@
                 <UButton size="xs" variant="ghost" icon="i-lucide-x" :aria-label="t('ui.cancel')" @click="renamingId = 0" />
               </template>
               <template v-else>
-                <UButton size="xs" variant="ghost" icon="i-lucide-pencil" :title="t('ui.rename_preset')" :aria-label="t('ui.rename_preset')" :disabled="busyId !== 0" @click="startRename(p)" />
-                <UButton size="xs" variant="ghost" icon="i-lucide-save" :title="t('ui.update_preset_with_current_settings')" :aria-label="t('ui.update_preset_with_current_settings')" :loading="busyId === p.id" :disabled="busyId !== 0" @click="overwritePreset(p)" />
-                <UButton size="xs" variant="ghost" color="error" icon="i-lucide-trash-2" :title="t('ui.delete')" :aria-label="t('ui.delete')" :disabled="busyId !== 0" @click="deletePreset(p)" />
+                <UButton v-if="canSetDefault" size="xs" variant="ghost" icon="i-lucide-star"
+                  :title="t('ui.set_shared_print_default')" :aria-label="t('ui.set_shared_print_default')"
+                  :disabled="savingDefault || busyId !== 0 || defaultPreset?.id === p.id" @click="setDefault(p.id)" />
+                <UButton size="xs" variant="ghost" icon="i-lucide-pencil" :title="t('ui.rename_preset')" :aria-label="t('ui.rename_preset')" :disabled="savingDefault || busyId !== 0" @click="startRename(p)" />
+                <UButton size="xs" variant="ghost" icon="i-lucide-save" :title="t('ui.update_preset_with_current_settings')" :aria-label="t('ui.update_preset_with_current_settings')" :loading="busyId === p.id" :disabled="savingDefault || busyId !== 0" @click="overwritePreset(p)" />
+                <UButton size="xs" variant="ghost" color="error" icon="i-lucide-trash-2" :title="t('ui.delete')" :aria-label="t('ui.delete')" :disabled="savingDefault || busyId !== 0" @click="deletePreset(p)" />
               </template>
             </li>
           </ul>
@@ -63,16 +74,18 @@ import { ref, computed, onMounted } from 'vue'
 import { apiFetch, readError } from '../../utils/api'
 
 // 打印预置入口（issue #128）：命名预置存服务端，按用户隔离。
-// guest 是多人共享账号，canManage=false 时只保留「恢复默认」。
+// guest 是多人共享账号，只能恢复打印页默认设置。
 const { t } = useI18n()
 const toast = useToast()
 
 const props = defineProps({
   canManage: { type: Boolean, default: false },
+  canSetDefault: { type: Boolean, default: false },
+  defaultPreset: { type: Object, default: null },
   // 返回当前表单的打印参数快照（含水印文字）
   snapshot: { type: Function, required: true }
 })
-const emit = defineEmits(['apply', 'reset', 'logout'])
+const emit = defineEmits(['apply', 'reset', 'refresh-default', 'update-default', 'logout'])
 
 const presets = ref([])
 const loading = ref(false)
@@ -83,6 +96,7 @@ const showManage = ref(false)
 const renamingId = ref(0)
 const renameValue = ref('')
 const busyId = ref(0)
+const savingDefault = ref(false)
 
 const sameNamePreset = computed(() => {
   const name = saveName.value.trim()
@@ -96,7 +110,7 @@ const menuItems = computed(() => {
       ? presets.value.map(p => ({ label: p.name, icon: 'i-lucide-bookmark-check', onSelect: () => applyPreset(p) }))
       : [{ label: t('ui.no_saved_presets'), disabled: true }])
     const actions = [{ label: t('ui.save_current_settings_as_preset'), icon: 'i-lucide-bookmark-plus', onSelect: openSave }]
-    if (presets.value.length) actions.push({ label: t('ui.manage_presets'), icon: 'i-lucide-list', onSelect: () => { renamingId.value = 0; showManage.value = true } })
+    if (presets.value.length || props.canSetDefault) actions.push({ label: t('ui.manage_presets'), icon: 'i-lucide-list', onSelect: openManage })
     groups.push(actions)
   }
   groups.push([{ label: t('ui.restore_default_settings'), icon: 'i-lucide-rotate-ccw', onSelect: restoreDefaults }])
@@ -144,6 +158,24 @@ function openSave() {
   showSave.value = true
 }
 
+function openManage() {
+  renamingId.value = 0
+  showManage.value = true
+  refreshDefault()
+}
+
+async function setDefault(presetId) {
+  if (savingDefault.value || busyId.value) return
+  savingDefault.value = true
+  const result = await request('/api/admin/print-default', jsonBody('PUT', { presetId }), t('ui.could_not_save_shared_print_default'))
+  savingDefault.value = false
+  if (result) emit('update-default', result.preset)
+}
+
+function refreshDefault() {
+  if (props.canSetDefault) emit('refresh-default')
+}
+
 async function savePreset() {
   const name = saveName.value.trim()
   if (!name || saving.value) return
@@ -157,6 +189,7 @@ async function savePreset() {
   if (!saved) return
   showSave.value = false
   toast.add({ title: t('ui.preset_saved', { p0: saved.name }), color: 'success', icon: 'i-lucide-check-circle' })
+  if (existing) refreshDefault()
   await loadPresets()
 }
 
@@ -174,6 +207,7 @@ async function renamePreset(p) {
   busyId.value = 0
   if (!saved) return
   renamingId.value = 0
+  refreshDefault()
   await loadPresets()
 }
 
@@ -184,6 +218,7 @@ async function overwritePreset(p) {
   busyId.value = 0
   if (!saved) return
   toast.add({ title: t('ui.preset_saved', { p0: saved.name }), color: 'success', icon: 'i-lucide-check-circle' })
+  refreshDefault()
   await loadPresets()
 }
 
@@ -192,7 +227,10 @@ async function deletePreset(p) {
   busyId.value = p.id
   const ok = await request(`/api/print-presets/${p.id}`, { method: 'DELETE' }, t('ui.could_not_delete_print_preset'))
   busyId.value = 0
-  if (ok) await loadPresets()
+  if (ok) {
+    refreshDefault()
+    await loadPresets()
+  }
 }
 
 onMounted(loadPresets)

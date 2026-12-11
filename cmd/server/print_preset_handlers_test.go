@@ -13,6 +13,7 @@ import (
 	"github.com/gorilla/mux"
 
 	"cups-web/internal/auth"
+	"cups-web/internal/middleware"
 	"cups-web/internal/store"
 )
 
@@ -28,6 +29,95 @@ func printPresetRequest(t *testing.T, method, path, body string, sess auth.Sessi
 	rec := httptest.NewRecorder()
 	r.ServeHTTP(rec, req)
 	return rec
+}
+
+func TestSitePrintDefault(t *testing.T) {
+	s, user := scheduledTestStore(t)
+	previousStore := appStore
+	appStore = s
+	t.Cleanup(func() { appStore = previousStore })
+
+	ctx := context.Background()
+	var admin store.User
+	var shared, personal store.PrintPreset
+	if err := s.WithTx(ctx, false, func(tx *sql.Tx) error {
+		var err error
+		admin, err = store.CreateUser(ctx, tx, store.CreateUserInput{Username: "admin", PasswordHash: "unused", Role: store.RoleAdmin})
+		if err != nil {
+			return err
+		}
+		shared, err = store.CreatePrintPreset(ctx, tx, admin.ID, "A4 双面", `{"copies":1}`)
+		if err != nil {
+			return err
+		}
+		personal, err = store.CreatePrintPreset(ctx, tx, user.ID, "Personal", `{"copies":5}`)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	router := mux.NewRouter()
+	router.Handle("/print-default", middleware.RequireSession(http.HandlerFunc(printDefaultHandler))).Methods("GET")
+	router.Handle("/admin/print-default", middleware.RequireAdmin(middleware.ValidateCSRF(http.HandlerFunc(adminUpdatePrintDefaultHandler)))).Methods("PUT")
+	adminSession := auth.Session{UserID: admin.ID, Username: admin.Username, Role: admin.Role}
+	userSession := auth.Session{UserID: user.ID, Username: user.Username, Role: user.Role}
+	guest := auth.Session{UserID: user.ID, Username: guestUsername, Role: store.RoleUser}
+	request := func(method, path, body string, session auth.Session, csrf bool, want int) string {
+		t.Helper()
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		if session.UserID != 0 {
+			req = req.WithContext(auth.WithSession(req.Context(), session))
+		}
+		if csrf {
+			req.AddCookie(&http.Cookie{Name: "csrf_token", Value: "test"})
+			req.Header.Set("X-CSRF-Token", "test")
+		}
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		if rec.Code != want {
+			t.Fatalf("%s %s as %s: got %d, want %d: %s", method, path, session.Username, rec.Code, want, rec.Body)
+		}
+		return strings.TrimSpace(rec.Body.String())
+	}
+	setDefault := func(id int64, session auth.Session, csrf bool, want int) {
+		t.Helper()
+		request("PUT", "/admin/print-default", `{"presetId":`+strconv.FormatInt(id, 10)+`}`, session, csrf, want)
+	}
+	getDefault := func() string {
+		t.Helper()
+		return request("GET", "/print-default", "", guest, false, http.StatusOK)
+	}
+
+	request("GET", "/print-default", "", auth.Session{}, false, http.StatusUnauthorized)
+	if got := getDefault(); got != `{"preset":null}` {
+		t.Fatalf("initial default: %s", got)
+	}
+	setDefault(shared.ID, adminSession, false, http.StatusForbidden)
+	setDefault(shared.ID, guest, true, http.StatusForbidden)
+	setDefault(personal.ID, userSession, true, http.StatusForbidden)
+	setDefault(personal.ID, adminSession, true, http.StatusNotFound)
+	setDefault(shared.ID, adminSession, true, http.StatusOK)
+	if got := getDefault(); !strings.Contains(got, `"settings":{"copies":1}`) {
+		t.Fatalf("shared default: %s", got)
+	}
+	presetPath := "/print-presets/" + strconv.FormatInt(shared.ID, 10)
+	if rec := printPresetRequest(t, "PUT", presetPath, `{"settings":{"copies":2}}`, adminSession); rec.Code != http.StatusOK {
+		t.Fatalf("update preset: %d %s", rec.Code, rec.Body)
+	}
+	if got := getDefault(); !strings.Contains(got, `"settings":{"copies":2}`) {
+		t.Fatalf("updated default: %s", got)
+	}
+	setDefault(0, adminSession, true, http.StatusOK)
+	if got := getDefault(); got != `{"preset":null}` {
+		t.Fatalf("cleared default: %s", got)
+	}
+	setDefault(shared.ID, adminSession, true, http.StatusOK)
+	if rec := printPresetRequest(t, "DELETE", presetPath, "", adminSession); rec.Code != http.StatusOK {
+		t.Fatalf("delete preset: %d %s", rec.Code, rec.Body)
+	}
+	if got := getDefault(); got != `{"preset":null}` {
+		t.Fatalf("deleted default: %s", got)
+	}
 }
 
 func TestPrintPresetCRUDAndOwnership(t *testing.T) {

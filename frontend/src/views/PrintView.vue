@@ -13,6 +13,7 @@
           label-key="label"
           :placeholder="t('ui.select_a_printer')"
           icon="i-lucide-printer"
+          :disabled="initializing"
           class="flex-1 min-w-0"
           @update:model-value="onPrinterSelect"
         />
@@ -31,6 +32,7 @@
           icon="i-lucide-refresh-cw"
           class="shrink-0 lg:hidden"
           @click="refreshAll"
+          :disabled="initializing"
           :loading="refreshing"
         />
       </div>
@@ -47,6 +49,7 @@
           size="xs"
           icon="i-lucide-refresh-cw"
           @click="refreshAll"
+          :disabled="initializing"
           :loading="refreshing"
         >{{ t('ui.refresh') }}</UButton>
       </div>
@@ -83,7 +86,7 @@
           :download-name="downloadName"
           :pdf-blob="pdfBlob"
           :can-print="canPrint"
-          :can-convert="canConvert"
+          :can-convert="!initializing && canConvert"
           :printing="printing"
           :is-multi-image="isMultiImage"
           :total-size="multiImageTotalSize"
@@ -243,7 +246,8 @@
 
         <!-- 打印参数 -->
         <PrintOptions
-          :printer-uri="printer" v-model:driverOptions="driverOptions"
+          v-if="!initializing"
+          :printer-uri="printer" :driver-options-key="printer" v-model:driverOptions="driverOptions"
           v-model:isColor="isColor"
           v-model:invert="invert"
           :invert-visible="isInvertible"
@@ -274,7 +278,9 @@
         >
           <template #header-actions>
             <PrintPresets v-if="printMode === 'standard'" :can-manage="canManagePresets" :snapshot="currentPrintSettings"
-              @apply="applyPrintSettings" @reset="resetPrintSettings" @logout="emit('logout')" />
+              :can-set-default="session?.role === 'admin'" :default-preset="defaultPreset"
+              @apply="applyPrintSettings" @reset="resetPrintSettings" @refresh-default="loadDefaultPreset"
+              @update-default="updateDefaultPreset" @logout="emit('logout')" />
           </template>
         </PrintOptions>
 
@@ -426,6 +432,7 @@ const toast = useToast()
 // ─── 打印机 ───────────────────────────────────────────────
 const printer = ref('')
 const printers = ref([])
+const initializing = ref(true)
 
 // ─── 文件 ─────────────────────────────────────────────────
 const selectedFile = ref(null)
@@ -528,6 +535,9 @@ const settingRefs = {
 }
 // guest 为多人共享账号，预置会互相覆盖，只保留「恢复默认」。
 const canManagePresets = computed(() => !!props.session && props.session.username !== 'guest')
+const defaultPreset = ref(null)
+let defaultPresetRequest = 0
+let settingsBeforeDefault = null
 // 递增后 PrinterMediaOptions 按当前纸张重新匹配本打印机的驱动选项。
 const driverRematchKey = ref(0)
 
@@ -553,7 +563,39 @@ function applyPrintSettings(raw) {
 
 function resetPrintSettings() {
   pageRange.value = ''
-  applyPrintSettings({})
+  if (defaultPreset.value) applyDefaultPreset()
+  else applyPrintSettings({})
+}
+
+async function loadDefaultPreset() {
+  const request = ++defaultPresetRequest
+  try {
+    const resp = await apiFetch('/api/print-default', {}, () => emit('logout'))
+    if (!resp.ok) return
+    const { preset } = await resp.json()
+    if (request === defaultPresetRequest) defaultPreset.value = preset ?? null
+  } catch {
+    // Keep the current default if a refresh fails. First load falls back to local settings.
+  }
+}
+
+function applyDefaultPreset() {
+  settingsBeforeDefault ??= currentPrintSettings()
+  applySettingsWithPrinter(defaultPreset.value.settings)
+}
+
+function updateDefaultPreset(preset) {
+  defaultPresetRequest++
+  defaultPreset.value = preset
+}
+
+function applySettingsWithPrinter(raw) {
+  const settings = sanitizePrintSettings(raw)
+  if (printer.value !== settings.printerUri && printers.value.some(p => p.uri === settings.printerUri)) {
+    onPrinterSelect(settings.printerUri)
+  }
+  if (settings.printerUri !== printer.value) settings.mediaSource = 'auto'
+  applyPrintSettings(settings)
 }
 
 function rememberPrintSettings() {
@@ -729,7 +771,7 @@ watch([paperSize, orientation, () => driverOptions.value.pageSize?.borderless, (
   previewType.value = 'image'
 }, { flush: 'sync' })
 const canPrint = computed(() => {
-  if (!printer.value) return false
+  if (initializing.value || !printer.value) return false
   if (printMode.value === 'standard') {
     return !!pdfBlob.value || !!selectedFile.value || isMultiImage.value || batchFiles.value.length > 0
   }
@@ -755,8 +797,10 @@ const printerItems = computed(() =>
   }))
 )
 function onPrinterSelect(val) {
+  if (val === printer.value) return
+  clearPrinterOptions()
   printer.value = val
-  onPrinterChange()
+  if (!initializing.value) loadPrinterInfo()
 }
 const canConvert = computed(() => {
   if (isMultiImage.value) return !converting.value && !converted.value
@@ -1447,38 +1491,44 @@ async function handleReprint(payload) {
 
 // ─── 打印机状态 ───────────────────────────────────────────
 async function loadPrinterInfo(silent = false) {
-  if (!printer.value) return
+  const uri = printer.value
+  if (!uri) return
   if (!silent) loadingPrinterInfo.value = true
   printerInfoError.value = ''
   try {
     const resp = await apiFetch(
-      `/api/printer-info?uri=${encodeURIComponent(printer.value)}`,
+      `/api/printer-info?uri=${encodeURIComponent(uri)}`,
       {},
       () => emit('logout')
     )
     if (resp.ok) {
-      printerInfo.value = await resp.json()
+      const info = await resp.json()
+      if (uri !== printer.value) return
+      printerInfo.value = info
       // 若当前所选纸盒不在这台打印机的可用列表里，回退到「自动」
       const trays = printerInfo.value?.mediaSourceSupported || []
       if (mediaSource.value !== 'auto' && !trays.includes(mediaSource.value)) {
         mediaSource.value = 'auto'
       }
     } else if (resp.status !== 401) {
-      printerInfoError.value = await readError(resp)
+      const error = await readError(resp)
+      if (uri === printer.value) printerInfoError.value = error
     }
   } catch (_) {
     // Store the app message, not its current translation; PrinterStatus renders it.
-    printerInfoError.value = 'cannot connect to the printer'
+    if (uri === printer.value) printerInfoError.value = 'cannot connect to the printer'
   } finally {
-    loadingPrinterInfo.value = false
+    if (uri === printer.value) loadingPrinterInfo.value = false
   }
 }
 
-function onPrinterChange() {
+function clearPrinterOptions() {
   printerInfo.value = null
   printerInfoError.value = ''
+  loadingPrinterInfo.value = false
   mediaSource.value = 'auto'
-  loadPrinterInfo()
+  driverOptions.value = {}
+  if (paperSize.value.startsWith('custom:')) paperSize.value = 'A4'
 }
 
 // 加载打印机列表(issue #50)。silent=true 时不弹 toast,专供 refreshAll 使用;
@@ -1494,21 +1544,18 @@ async function loadPrinters(silent = false) {
     }
     const list = (await resp.json()) || []
     printers.value = list
-    if (list.length === 0) {
-      printer.value = ''
-      return
-    }
     // 首次进入:优先按 localStorage 恢复上次选择;refreshAll 场景下:若当前选中的
     // 打印机仍在列表里就保留(避免刷新时把用户已选的下拉重置)。
     const current = printer.value
     if (current && list.some(p => p.uri === current)) {
       return
     }
+    if (current) clearPrinterOptions()
     const last = readPreference('last_printer')
     if (last && list.some(p => p.uri === last)) {
       printer.value = last
     } else {
-      printer.value = list[0].uri
+      printer.value = list[0]?.uri ?? ''
     }
   } catch (e) {
     if (!silent) {
@@ -1535,6 +1582,11 @@ function switchMode(mode) {
   clearModeState()
   printMode.value = mode
   writePreference('print_mode', mode)
+  // Keep site defaults from carrying copies, watermarks or the queue into other modes.
+  if (settingsBeforeDefault) {
+    applySettingsWithPrinter(settingsBeforeDefault)
+    settingsBeforeDefault = null
+  }
   if (mode === 'invoice') {
     isColor.value = false
     printScaling.value = 'none'
@@ -1547,6 +1599,7 @@ function switchMode(mode) {
     driverOptions.value = { ...driverOptions.value, pageSize: undefined }
   } else {
     applyPrintSettings(readLastPrintSettings())
+    if (mode === 'standard' && defaultPreset.value) applyDefaultPreset()
   }
 }
 
@@ -1668,22 +1721,28 @@ async function composeAndPreview() {
 // ─── 定时器 ───────────────────────────────────────────────
 let recordsTimer = null
 let printerInfoTimer = null
+let unmounted = false
 
 // ─── 生命周期 ─────────────────────────────────────────────
 onMounted(async () => {
-  // 先套用上次设置避免默认值闪烁；驱动选项要等打印机确定后才能判断是否同一台。
-  const last = printMode.value === 'standard' ? readLastPrintSettings() : null
-  if (last) applyPrintSettings(last)
-  await loadPrinters()
-  if (last?.printerUri && last.printerUri === printer.value) driverOptions.value = last.driverOptions
+  await Promise.all([loadPrinters(), loadDefaultPreset()])
+  if (unmounted) return
+  if (printMode.value === 'standard') {
+    applyPrintSettings(readLastPrintSettings())
+    if (defaultPreset.value) applyDefaultPreset()
+  }
+  initializing.value = false
   if (printer.value) loadPrinterInfo()
 
   await loadPrintRecords()
+  if (unmounted) return
   recordsTimer = setInterval(() => loadPrintRecords(true), 5000)
   printerInfoTimer = setInterval(() => loadPrinterInfo(true), 15000)
 })
 
 onUnmounted(() => {
+  unmounted = true
+  defaultPresetRequest++
   clearInterval(recordsTimer)
   clearInterval(printerInfoTimer)
   if (jobsTimer) clearInterval(jobsTimer)

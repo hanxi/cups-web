@@ -190,6 +190,7 @@ func main() {
 	protected.HandleFunc("/print-presets", printPresetCreateHandler).Methods("POST")
 	protected.HandleFunc("/print-presets/{id:[0-9]+}", printPresetUpdateHandler).Methods("PUT")
 	protected.HandleFunc("/print-presets/{id:[0-9]+}", printPresetDeleteHandler).Methods("DELETE")
+	protected.HandleFunc("/print-default", printDefaultHandler).Methods("GET")
 
 	// API 密钥自服务（issue #113）：登录用户管理自己名下的密钥。创建 / 删除
 	// 已在 handler 内禁止 API Key 通道调用（避免密钥自繁殖）。
@@ -214,6 +215,7 @@ func main() {
 	admin.HandleFunc("/print-records", adminPrintRecordsHandler).Methods("GET")
 	admin.HandleFunc("/settings", adminGetSettingsHandler).Methods("GET")
 	admin.HandleFunc("/settings", adminUpdateSettingsHandler).Methods("PUT")
+	admin.HandleFunc("/print-default", adminUpdatePrintDefaultHandler).Methods("PUT")
 	admin.HandleFunc("/cleanup", adminCleanupHandler).Methods("POST")
 	admin.HandleFunc("/drivers", adminListDriversHandler).Methods("GET")
 	admin.HandleFunc("/drivers/install", adminInstallDriverHandler).Methods("POST")

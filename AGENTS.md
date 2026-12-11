@@ -165,6 +165,7 @@ cups-web/
 | GET | `/api/print-presets` | 列出自己的打印预置（issue #128）；guest 403 |
 | POST | `/api/print-presets` | 新建 `{name, settings}`，同名 409，每人上限 20 |
 | PUT/DELETE | `/api/print-presets/{id}` | 改名 / 覆盖参数（字段可选）/ 删除，仅限本人 |
+| GET | `/api/print-default` | 返回 `{preset}`，访客也可读取，未配置时 `preset` 为 `null` |
 
 #### 扫描异步任务要点(issue #111)
 
@@ -203,6 +204,7 @@ cups-web/
 | PUT/DELETE | `/api/admin/users/{id}` | 更新 / 删除（`admin` 禁止） |
 | GET | `/api/admin/print-records` | 全站记录 |
 | GET/PUT | `/api/admin/settings` | 系统设置 |
+| PUT | `/api/admin/print-default` | 提交 `{presetId}`，将自己的预置设为全站默认，传 `0` 清除 |
 | POST | `/api/admin/cleanup` | 手动清理 |
 | GET | `/api/admin/drivers` | 驱动列表 + 状态 |
 | POST | `/api/admin/drivers/install` | **异步**安装，`202` + `jobId` |
@@ -361,7 +363,8 @@ KV 表。当前键：`retention_days`（`0` = 永久）、`save_history`、`max_
 | `settings_json` | TEXT | 前端参数快照，JSON 对象 ≤16KB |
 | `created_at` / `updated_at` | TEXT | RFC3339 UTC |
 
-- 「上次设置」只存浏览器 localStorage `print_settings_last`（标准模式打印成功后写入，不含水印文字与页码范围），命名预置才落库；guest 共享账号禁用预置。
+- 「上次设置」只存浏览器 localStorage `print_settings_last`（标准模式打印成功后写入，不含水印文字与页码范围），命名预置才落库；guest 共享账号禁用个人预置。
+- 全站默认使用 `settings.print_default_preset_id` 引用管理员主动共享的预置。标准打印页打开时优先套用该预置，未配置时恢复浏览器上次设置。读取时确认预置仍存在且归属管理员。共享预置更新后，新打开的打印页使用最新参数。这个默认值用于网页表单，API 调用按自身参数提交。
 - 服务端只校验「JSON 对象 + 大小」，字段白名单在 `frontend/src/utils/print-settings.js::sanitizePrintSettings`，套用时缺失/非法字段回到出厂默认；真正的可信校验仍在 `/api/print`。新增打印参数时记得同步白名单与 `DEFAULT_PRINT_SETTINGS`。
 - 🚫 `driverOptions` 是队列私有的 attribute/value，快照里与 `printerUri` 成对保存，只在同一台打印机上恢复；换打印机时清空并递增 `driverRematchKey`，由 `PrinterMediaOptions` 按纸张重新匹配，不能跨队列直接套用（`/api/print` 会拒绝）。
 
