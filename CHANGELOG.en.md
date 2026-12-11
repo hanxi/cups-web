@@ -4,6 +4,17 @@
 
 This page covers published stable versions. Commit subjects appear in their original language.
 
+## [v0.2.32](https://github.com/hanxi/cups-web/releases/tag/v0.2.32)
+
+2026-12-11
+
+[Compare versions · v0.2.31…v0.2.32](https://github.com/hanxi/cups-web/compare/v0.2.31...v0.2.32)
+
+### Features
+
+- feat(release): 自动生成版本日志并同步发布说明 ([`9434cd2`](https://github.com/hanxi/cups-web/commit/9434cd23febf3a3cca258187180157d44402da90))
+- feat(print): 支持全站默认打印预置 ([`246c250`](https://github.com/hanxi/cups-web/commit/246c250684fbe5eab3e5c1325dc1d07ed9dd37e4))
+
 ## [v0.2.31](https://github.com/hanxi/cups-web/releases/tag/v0.2.31)
 
 2026-12-08
