@@ -15,7 +15,7 @@ const stylesheetVersion = createHash('sha256').update(stylesheet).digest('hex').
 const stylesheetPath = `assets/style.${stylesheetVersion}.css`
 
 const groups = [
-  ['开始使用', 'Getting started', ['quick-start', 'configuration', 'usage', 'windows-shared-printer', 'reverse-proxy', 'faq', 'screenshots']],
+  ['开始使用', 'Getting started', ['quick-start', 'configuration', 'usage', 'windows-shared-printer', 'reverse-proxy', 'faq', 'screenshots', 'changelog']],
   ['打印与运维', 'Printing and operations', ['printer-options', 'print-preset-api', 'driver-management', 'pdf-pipeline', 'container-startup']],
   ['开发与构建', 'Development and builds', ['reference', 'architecture', 'conventions', 'docker-build']]
 ]
@@ -81,6 +81,7 @@ for (const [lang, labels] of Object.entries(languages)) {
     pages.push({ lang, id, title: labels.sections[index], source: readmeFile, content: readme.slice(beginning, ending) })
   }
   pages.push({ lang, id: 'reference', source: `AGENTS${labels.suffix}.md`, title: labels.reference })
+  pages.push({ lang, id: 'changelog', source: `CHANGELOG${labels.suffix}.md` })
   for (const file of chineseDocs) {
     if (file === 'README.md') continue
     const id = file === 'screenshots/README.md' ? 'screenshots' : file.replace(/\.md$/, '')
@@ -282,9 +283,10 @@ await mkdir(resolve(output, 'assets'), { recursive: true })
 for (const page of pages) {
   const link = `${github}/blob/master/${urlPath(page.source)}`
   const sourceLink = `<p class="source-link"><a href="${link}">${languages[page.lang].source}</a></p>`
+  const tocSections = page.id === 'changelog' ? page.sections.filter(section => section.level === 2) : page.sections
   const body = page.id === 'screenshots'
     ? galleryLayout(page, sourceLink)
-    : docLayout(page.file, page.lang, md.renderer.render(page.tokens, md.options, { page }) + sourceLink, page.sections)
+    : docLayout(page.file, page.lang, md.renderer.render(page.tokens, md.options, { page }) + sourceLink, tocSections)
   const alternate = byId.get(key(otherLanguage(page.lang), page.id)).file
   await save(page.file, shell(page.file, page.lang, `${page.title} · CUPS Web`, body, true, alternate))
 }

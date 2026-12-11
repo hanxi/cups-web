@@ -19,3 +19,4 @@
 | [print-preset-api.md](print-preset-api.md) | 按名称使用打印预置，包含认证、参数覆盖、切换打印机及 curl 示例 |
 | [windows-shared-printer.md](windows-shared-printer.md) | 将 Windows SMB 共享添加到 CUPS，配置打印专用账号、驱动与 Docker 桥接网络，验证打印链路 |
 | [界面截图](screenshots/README.md) | 桌面、平板和手机上的全部页面，以及打印模式和定时任务表单 |
+| [版本日志](../CHANGELOG.md) | 正式版本的更新内容和相关提交 |

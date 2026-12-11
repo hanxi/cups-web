@@ -1,0 +1,60 @@
+name: Sync changelog
+
+on:
+  workflow_call:
+    inputs:
+      release_tag:
+        type: string
+        required: true
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sync:
+    if: github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+      contents: write
+    concurrency:
+      group: stable-changelog
+      cancel-in-progress: false
+    steps:
+      - name: Checkout master and release tags
+        uses: actions/checkout@v4
+        with:
+          ref: refs/heads/master
+          fetch-depth: 0
+
+      - name: Generate changelogs and update Release descriptions
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: python3 scripts/release/changelog.py --update-releases --require-tag "$RELEASE_TAG"
+
+      - name: Commit changelogs to master
+        run: |
+          git add CHANGELOG.md CHANGELOG.en.md
+          if git diff --cached --quiet; then
+            exit 0
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'docs(changelog): 更新版本日志'
+          for attempt in 1 2 3; do
+            if git push origin HEAD:refs/heads/master; then
+              exit 0
+            fi
+            if [[ "$attempt" != 3 ]]; then
+              git pull --rebase origin refs/heads/master
+            fi
+          done
+          exit 1
+
+      # A push authenticated with GITHUB_TOKEN doesn't trigger push workflows.
+      - name: Run the Pages workflow on master
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run pages.yml --ref master --repo "$GITHUB_REPOSITORY"

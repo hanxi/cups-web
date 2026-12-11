@@ -9,6 +9,8 @@ on:
       - 'frontend/public/sponsor.png'
       - 'README.md'
       - 'README.en.md'
+      - 'CHANGELOG.md'
+      - 'CHANGELOG.en.md'
       - 'AGENTS.md'
       - 'AGENTS.en.md'
       - '.github/workflows/pages.yml'
@@ -26,6 +28,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref == 'refs/heads/master' && 'refs/heads/master' || github.sha }}
       - uses: actions/setup-node@v4
         with:
           node-version: '22'

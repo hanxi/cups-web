@@ -1,0 +1,262 @@
+{
+  "v0.0.1": [
+    "首个正式版本提供网页打印、管理员后台和打印记录。图片和文本可转为 PDF，并支持 A5 纸张、黑白和彩色打印以及双面打印。",
+    "The first stable version provides browser-based printing, an admin console, and print history. It converts images and text to PDF and supports A5 paper, monochrome and color output, and duplex printing."
+  ],
+  "v0.0.2": [
+    "修复管理员修改密码的流程。",
+    "Fixed the admin password change flow."
+  ],
+  "v0.0.3": [
+    "继续修复用户密码编辑问题。",
+    "Follow-up fix for editing user passwords."
+  ],
+  "v0.0.4": [
+    "支持 OFD 打印，实时预览纸张方向和内容排布，并修复登录失败时错误文字不显示的问题。",
+    "Added OFD printing and live previews of paper orientation and content layout. Fixed missing error text on failed sign-ins."
+  ],
+  "v0.0.5": [
+    "将 Docker 构建所用的 Go 基础镜像升级至 1.25。",
+    "Upgraded the Go base image used in Docker builds to 1.25."
+  ],
+  "v0.0.6": [
+    "修复打印提交失败的问题。",
+    "Fixed a print submission failure."
+  ],
+  "v0.0.7": [
+    "修复横向打印及其他打印问题。",
+    "Fixed landscape printing and related print issues."
+  ],
+  "v0.0.8": [
+    "修复 PDF 预览问题。",
+    "Fixed a PDF preview issue."
+  ],
+  "v0.0.9": [
+    "更新 Go 工具链并调整网页布局。",
+    "Updated the Go toolchain and refined the page layout."
+  ],
+  "v0.0.10": [
+    "优化手机上的布局。",
+    "Improved the mobile layout."
+  ],
+  "v0.0.11": [
+    "支持一次选择多张图片打印，修复手机首页过长及竖向预览的问题。",
+    "Added multi-image selection for printing and fixed excessive page length and portrait previews on mobile."
+  ],
+  "v0.0.12": [
+    "修复网页提交的打印任务在 CUPS 中多计一页的问题。",
+    "Fixed web print jobs being counted as one extra page in CUPS."
+  ],
+  "v0.0.13": [
+    "修复手机上由图片转换的 PDF 无法预览的问题，并改进布局。",
+    "Fixed previewing PDFs converted from images on mobile and refined the layout."
+  ],
+  "v0.0.14": [
+    "继续优化布局，修复手机上的预览页码排布。",
+    "Refined the layout and fixed the preview page-number controls on mobile."
+  ],
+  "v0.0.15": [
+    "补充赞赏入口并更新项目文档。",
+    "Added a sponsorship entry and updated the project documentation."
+  ],
+  "v0.0.16": [
+    "将文件格式转换移至服务端，解决部分浏览器无法生成预览 PDF 的问题。",
+    "Moved file conversion to the server so browsers that could not convert files to PDF can preview them."
+  ],
+  "v0.0.17": [
+    "改进特殊 PDF 的兼容性和大图转换 PDF 的处理。",
+    "Improved compatibility with unusual PDFs and conversion of large images to PDF."
+  ],
+  "v0.0.18": [
+    "继续改进特殊 PDF 格式的兼容性。",
+    "Further improved compatibility with unusual PDF formats."
+  ],
+  "v0.0.19": [
+    "新增版本号显示和更多构建平台，补充 Epson ESC/P-R 驱动，并调整 PDF 处理和 Docker 构建。",
+    "Added a version display, more build platforms, and the Epson ESC/P-R driver. Updated PDF processing and Docker builds."
+  ],
+  "v0.0.20": [
+    "支持只打印奇数页或偶数页。",
+    "Added odd-only and even-only printing."
+  ],
+  "v0.0.21": [
+    "改进中文字体处理并增补 Epson 打印机驱动。",
+    "Improved Chinese font handling and expanded Epson driver support."
+  ],
+  "v0.0.22": [
+    "支持 Brother DCP-T425W 等可通过 IPP Everywhere 使用的打印机。",
+    "Added support for IPP Everywhere printers such as the Brother DCP-T425W."
+  ],
+  "v0.1.0": [
+    "修复 Epson ESC/P-R 2 驱动在 Debian trixie 和 GCC 15 下的编译问题，并为驱动增加镜像下载地址。",
+    "Fixed Epson ESC/P-R 2 builds on Debian trixie with GCC 15 and added a driver download mirror."
+  ],
+  "v0.1.1": [
+    "新增柯尼卡美能达 bizhub 3000MF 和佳能 UFR II/UFR II LT 驱动。",
+    "Added drivers for the Konica Minolta bizhub 3000MF and Canon UFR II/UFR II LT."
+  ],
+  "v0.1.2": [
+    "新增夏普 MX-C2622R、HP LaserJet 1020/1020 Plus 和佳能 LBP2900 驱动，修复历史文件下载及佳能驱动安装。",
+    "Added drivers for the Sharp MX-C2622R, HP LaserJet 1020/1020 Plus, and Canon LBP2900. Fixed print-history downloads and Canon driver installation."
+  ],
+  "v0.1.3": [
+    "修复部分设备运行二进制失败、多张大图合并超限及 HP 1020 在 AirPrint 中选不到 A4 的问题，补齐 Epson ESC/P-R 2 驱动。",
+    "Fixed binary startup on some devices, upload limits when combining large images, and unavailable A4 paper on HP 1020 via AirPrint. Added the full Epson ESC/P-R 2 driver."
+  ],
+  "v0.1.4": [
+    "修复持续集成和构建流程。",
+    "Fixed CI and build workflows."
+  ],
+  "v0.1.5": [
+    "为 HP LaserJet 1020 补充容器启动时的固件加载流程。",
+    "Added firmware loading at container startup for the HP LaserJet 1020."
+  ],
+  "v0.1.6": [
+    "支持混合文件批量打印和偶数页倒序，上传限制从 64 MB 提至 512 MB。管理页可立即清理历史，打印机状态计时和高级选项折叠状态也有改进。",
+    "Added mixed-file batch printing and reverse even-page order, raised the upload limit from 64 MB to 512 MB, and added manual history cleanup. Improved printer status timing and persistence of the advanced-options panel."
+  ],
+  "v0.1.7": [
+    "新增标准、发票和身份证打印模式，并通过系统字体回退修复 Chrome 的中文 PDF 预览乱码。",
+    "Added standard, invoice, and ID card printing modes and fixed garbled Chinese text in Chrome PDF previews with system font fallback."
+  ],
+  "v0.1.8": [
+    "补齐 cropperjs 的锁定依赖，修复 Docker 构建。",
+    "Fixed Docker builds by adding the missing cropperjs lockfile entries."
+  ],
+  "v0.1.9": [
+    "身份证打印支持裁剪、旋转和 A5 版面，修复发票拼接的重复内容及异常 PDF 解析崩溃。",
+    "Added cropping, rotation, and A5 layout for ID cards. Fixed repeated content when combining invoices and crashes while parsing some PDFs."
+  ],
+  "v0.1.10": [
+    "身份证裁剪支持任意角度旋转。",
+    "Added arbitrary-angle rotation when cropping ID cards."
+  ],
+  "v0.1.11": [
+    "支持从打印记录重新打印、关闭历史保存，并修复历史清理。补充 CUPS 驱动、HP foo2zjs 固件和中西文字体。",
+    "Added reprinting from history and an option to disable history, and fixed history cleanup. Expanded CUPS drivers, HP foo2zjs firmware, and Chinese and Western fonts."
+  ],
+  "v0.1.12": [
+    "新增打印水印，补齐 cups-web 镜像的字体，并修复 Docker 构建的磁盘空间问题。",
+    "Added print watermarks and bundled additional fonts in the cups-web image. Fixed disk-space failures in Docker CI."
+  ],
+  "v0.2.0": [
+    "新增进纸盒选择、一张多页、逐份整理及带完整参数的重打；改进 USB 热插拔、HP 1020 AirPrint、旧浏览器 PDF 预览、手机菜单和请求防护。",
+    "Added tray selection, N-up printing, collated copies, and reprinting with full settings. Improved USB hot-plugging, HP 1020 AirPrint, PDF previews in older browsers, the mobile menu, and request protections."
+  ],
+  "v0.2.2": [
+    "将 CUPS 和 cups-web 合并为一个容器，支持在网页中安装和持久保存驱动，并新增 PPD 候选匹配及 IPP Everywhere 支持。",
+    "Combined CUPS and cups-web into one container, added web-based driver installation with persistence, and introduced PPD candidate matching and IPP Everywhere support."
+  ],
+  "v0.2.4": [
+    "通过挂载宿主机 D-Bus socket 支持 AirPrint 设备发现。",
+    "Enabled AirPrint discovery by mounting the host D-Bus socket."
+  ],
+  "v0.2.5": [
+    "将 D-Bus socket 挂载点修正为 /run/dbus/system_bus_socket。",
+    "Corrected the D-Bus socket mount to /run/dbus/system_bus_socket."
+  ],
+  "v0.2.6": [
+    "支持在打印选项中输入自定义缩放百分比。",
+    "Added custom scaling percentages to print settings."
+  ],
+  "v0.2.7": [
+    "修复自定义缩放未生效及预览不同步的问题。改进驱动持久化，避免卸载时误删系统库，并修复 AirPrint 的 A4 选项。",
+    "Fixed custom scaling and synchronized it with the preview. Improved driver persistence to avoid removing system libraries during uninstall and restored A4 in AirPrint."
+  ],
+  "v0.2.8": [
+    "修复反向代理后的登录误报。打印机列表显示 CUPS 队列描述，便于区分同型号设备。",
+    "Fixed false login errors behind reverse proxies. The printer list now shows CUPS queue descriptions to distinguish devices of the same model."
+  ],
+  "v0.2.9": [
+    "改进服务端找不到文件转换工具时的错误提示。",
+    "Improved the error shown when a document conversion tool is unavailable."
+  ],
+  "v0.2.10": [
+    "PPD 匹配支持 HP P1108 等系列近似机型。",
+    "Improved PPD matching for related printer models such as the HP P1108."
+  ],
+  "v0.2.11": [
+    "将 pdftops 滤镜改为使用 Ghostscript 渲染，解决部分打印任务卡在处理中。",
+    "Switched the pdftops filter to Ghostscript rendering to fix jobs stuck in processing."
+  ],
+  "v0.2.12": [
+    "容器默认使用 host 网络和 privileged 模式，改善网络发现、.local 解析和 ARM 上的 USB 打印机识别。开发构建统一使用 dev 标签。",
+    "Made host networking and privileged mode the container defaults to improve network discovery, .local resolution, and USB detection on ARM. Standardized development builds on the dev tag."
+  ],
+  "v0.2.13": [
+    "新增免登录访客模式、文字速印、打印任务查看和取消、图片旋转反色及多图网格。管理员可配置自定义 CSS、单任务页数和上传限制，并修复打印缩放、发票拼版及容器启动等问题。",
+    "Added guest mode, quick text printing, print-job management, image rotation and inversion, and photo grids. Admins can set custom CSS and per-job page and upload limits. Fixed scaling, invoice layouts, and container startup issues."
+  ],
+  "v0.2.14": [
+    "新增定时打印，支持一次性、每天、每周或每月执行。",
+    "Added scheduled printing with one-time, daily, weekly, and monthly runs."
+  ],
+  "v0.2.15": [
+    "新增网页扫描和第三方 API 密钥。扫描设备发现支持缓存、启动预热和可用性探测，并修复部分 eSCL 网络扫描仪启动失败。",
+    "Added web scanning and API keys for third-party integrations. Scanner discovery now uses caching, startup warm-up, and availability checks. Fixed scan startup on some eSCL devices."
+  ],
+  "v0.2.16": [
+    "新增连接外部 CUPS 的仅 Web 镜像。改进 HP 固件恢复、容器重启、扫描 DPI 和 Unicode 文件名支持，改用 img2pdf 合成扫描 PDF。",
+    "Added a web-only image for external CUPS. Improved HP firmware recovery, container restarts, scan DPI options, and Unicode filenames, and switched scan PDF assembly to img2pdf."
+  ],
+  "v0.2.17": [
+    "支持通过 Unix Socket 连接 CUPS、新增可选的 800 KB 图片压缩，并支持定时逐张打印照片队列。",
+    "Added Unix socket connections to CUPS, optional 800 KB image compression, and scheduled printing of photo queues one image at a time."
+  ],
+  "v0.2.18": [
+    "支持驱动提供的纸张、介质和质量选项，并可在一次定时任务中打印多张照片。",
+    "Added driver-provided paper, media, and quality options and support for multiple photos in a scheduled run."
+  ],
+  "v0.2.19": [
+    "定时照片队列支持自动选择打印方向。",
+    "Added automatic print orientation for scheduled photo queues."
+  ],
+  "v0.2.20": [
+    "修复照片填充纸张时的非居中裁切。",
+    "Fixed off-center cropping when photos fill the paper."
+  ],
+  "v0.2.21": [
+    "支持在打印照片上添加拍摄日期水印。",
+    "Added capture-date watermarks for photo printing."
+  ],
+  "v0.2.22": [
+    "保留照片原图以提升 PDF 打印质量，修复填充模式裁掉日期水印及中文文件名转换的问题。",
+    "Preserved original photos for better PDF print quality and fixed date watermark clipping in fill mode and conversion of files with Chinese names."
+  ],
+  "v0.2.23": [
+    "新增英文界面、浏览器语言自动检测和手动切换。",
+    "Added an English interface, browser language detection, and a language selector."
+  ],
+  "v0.2.24": [
+    "支持恢复上次的打印设置和保存命名预置。旧浏览器可使用服务端预览兜底，改善 PDF 和 Office 文档预览。",
+    "Added last-used print settings and named presets. A server-rendered preview fallback improves PDF and Office previews on older browsers."
+  ],
+  "v0.2.25": [
+    "修复短边双面参数丢失，并补充扫描设备缓存环境变量说明。",
+    "Fixed missing short-edge duplex settings and documented the scanner discovery cache environment variable."
+  ],
+  "v0.2.26": [
+    "输入页码范围后，预览跳转到范围的起始页。",
+    "The preview now jumps to the first page in the selected page range."
+  ],
+  "v0.2.27": [
+    "新增自定义字体挂载、网页字体管理和缺失字体预检。修复对 PDF 子集嵌入字体的误判及 Ghostscript 字体回退。",
+    "Added custom font mounts, web font management, and missing-font preflight checks. Fixed false positives for subset-embedded PDF fonts and Ghostscript font fallback."
+  ],
+  "v0.2.28": [
+    "支持 Passkey 免用户名登录和定时打印 Bing 每日背景图，发布双语首页与文档站。",
+    "Added username-free Passkey sign-in and scheduled printing of Bing's daily wallpaper, and launched the bilingual homepage and documentation site."
+  ],
+  "v0.2.29": [
+    "新增 OIDC 单点登录和按发布渠道检查更新，支持在线安装并持久保存 HP HPLIP 插件。限制 M1136 的扫描高度以改善兼容性。",
+    "Added OIDC sign-in and release-channel-aware update checks, plus online installation and persistence for the HP HPLIP plugin. Limited scan height on the M1136 for compatibility."
+  ],
+  "v0.2.30": [
+    "打印页新增 PDF 工作台入口，文档站提供可复制的 AI 安装提示词。",
+    "Added a PDF Workbench link on the print page and a copyable AI installation prompt on the documentation site."
+  ],
+  "v0.2.31": [
+    "打印 API 支持按名称使用打印预置，修复 M1136 扫描 PNG 尾部截断，并改用小写 IPP 自然语言标签。",
+    "Added named print presets to the print API, fixed truncation at the end of M1136 scan PNGs, and switched IPP natural-language tags to lowercase."
+  ]
+}
