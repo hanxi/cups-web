@@ -4,6 +4,18 @@
 
 This page covers published stable versions. Commit subjects appear in their original language.
 
+## [v0.3.8](https://github.com/hanxi/cups-web/releases/tag/v0.3.8)
+
+2026-12-29
+
+[Compare versions · v0.3.7…v0.3.8](https://github.com/hanxi/cups-web/compare/v0.3.7...v0.3.8)
+
+### Features
+
+- feat(driver): 支持联想 M7650DNF 打印和网络扫描 ([`3ffed80`](https://github.com/hanxi/cups-web/commit/3ffed80bc4981c2e00cb577c36b4848e4351b233))
+- feat: 支持 ODT、ODS 和 ODP 文档预览与打印 ([`84c36a4`](https://github.com/hanxi/cups-web/commit/84c36a4029d8f67a40ba40859c7bd208da096d56))
+- feat(driver): 支持 Epson ESC/P-R 2 ARM64 预编译驱动 ([`ac48114`](https://github.com/hanxi/cups-web/commit/ac481140db379698b8f08a736418c72a2923e05b))
+
 ## [v0.3.7](https://github.com/hanxi/cups-web/releases/tag/v0.3.7)
 
 2026-12-26
