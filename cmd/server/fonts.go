@@ -125,7 +125,7 @@ func systemPrintFont(path string) []byte {
 	}
 	defer root.Close()
 	data := readDocumentFont(root, filepath.Base(path))
-	if _, _, err := docconvert.DOCXFontMetadata(data); err != nil {
+	if _, _, err := docconvert.OfficeFontMetadata(data); err != nil {
 		return nil
 	}
 	return data

@@ -3,14 +3,17 @@
 package main
 
 import (
+	"archive/zip"
 	"bytes"
 	"compress/gzip"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"testing/fstest"
 
 	"golang.org/x/image/font/gofont/gobold"
+	"golang.org/x/image/font/gofont/gomono"
 	"golang.org/x/image/font/gofont/goregular"
 	"golang.org/x/image/font/sfnt"
 )
@@ -84,6 +87,54 @@ func TestNativeDOCXFonts(t *testing.T) {
 	resolve = newFontCatalogs(uploads, []string{system}).resolver()
 	if !bytes.Equal(resolve("go", "Bold"), goregular.TTF) {
 		t.Fatal("uploaded family must take precedence")
+	}
+}
+
+// Exercise the file-based entry point. Passing ".docx" straight to a
+// resolver switch expecting "docx" used to skip the entire font catalog.
+func TestDOCXConversionUsesUploadedFont(t *testing.T) {
+	var data bytes.Buffer
+	archive := zip.NewWriter(&data)
+	part, err := archive.Create("word/document.xml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := part.Write([]byte(`<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+		<w:body><w:p><w:r><w:rPr><w:rFonts w:ascii="Go Mono" w:hAnsi="Go Mono"/></w:rPr>
+		<w:t>Fixed width text</w:t></w:r></w:p></w:body></w:document>`)); err != nil {
+		t.Fatal(err)
+	}
+	if err := archive.Close(); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "report.DOCX")
+	if err := os.WriteFile(path, data.Bytes(), 0600); err != nil {
+		t.Fatal(err)
+	}
+	uploads := t.TempDir()
+	previous := nativeFonts
+	t.Cleanup(func() { nativeFonts = previous })
+	convert := func() []string {
+		t.Helper()
+		nativeFonts = &nativeFontSet{
+			fontCatalogs: newFontCatalogs(uploads, nil),
+			regular:      func() []byte { return goregular.TTF },
+		}
+		_, cleanup, missing, err := convertOfficeToPDFWithFonts(t.Context(), path, "report.DOCX", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cleanup()
+		return missing
+	}
+	if missing := convert(); !slices.Contains(missing, "Go Mono") {
+		t.Fatalf("missing fonts before upload = %v, want Go Mono", missing)
+	}
+	if err := os.WriteFile(filepath.Join(uploads, "custom.ttf"), gomono.TTF, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if missing := convert(); slices.Contains(missing, "Go Mono") {
+		t.Fatalf("uploaded font still reported missing: %v", missing)
 	}
 }
 

@@ -44,7 +44,7 @@ func (index nativeFontIndex) addDirectory(dir string) {
 	entries, _ := documentFontCatalog(root)
 	for _, entry := range entries {
 		for _, family := range entry.Families {
-			key := fontStyle{family, docconvert.DOCXFontStyle(entry.Style)}
+			key := fontStyle{family, docconvert.OfficeFontStyle(entry.Style)}
 			index[key] = append(index[key], nativeFont{dir, entry})
 		}
 	}
@@ -89,9 +89,9 @@ func newFontCatalogs(uploadDir string, systemDirs []string) fontCatalogs {
 	return fontCatalogs{uploads, system, uploadDir}
 }
 
-func (fonts fontCatalogs) resolver() docconvert.DOCXFontResolver {
+func (fonts fontCatalogs) resolver() docconvert.OfficeFontResolver {
 	cache := make(map[string][]byte)
-	remaining := docconvert.MaxDOCXFontBytes
+	remaining := docconvert.MaxOfficeFontBytes
 	return func(family, style string) []byte {
 		for _, catalog := range []func() nativeFontIndex{fonts.uploads, fonts.system} {
 			for _, variant := range []string{style, "Regular"} {

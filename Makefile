@@ -64,6 +64,7 @@ test-docconvert-parity: docconvert-wasm
 		$(DOCCONVERT_PARITY) \
 		"$$fixtures"/legacy/*.doc "$$fixtures"/legacy/*.xls "$$fixtures"/legacy/*.ppt \
 		"$$fixtures"/office/*.docx "$$fixtures"/office/*.xlsx "$$fixtures"/office/*.pptx \
+		"$$fixtures"/office/*.odt "$$fixtures"/office/*.ods "$$fixtures"/office/*.odp \
 		"$$fixtures"/office/*.ofd "$$fixtures"/office/plain-text.txt
 	$(DOCCONVERT_PARITY) -watermark-text '内部资料' test/page.pdf
 	$(DOCCONVERT_PARITY) -pdf-prepare repair test/page.pdf

@@ -27,7 +27,7 @@
 
 </div>
 
-Preview and print PDFs, Office files, OFD documents, images and text in your browser. Save presets, schedule jobs and reprint from each user’s history.
+Preview and print PDFs, Office files, OpenDocument files (ODT, ODS, ODP), OFD documents, images and text in your browser. Save presets, schedule jobs and reprint from each user’s history.
 
 [![Print settings and PDF preview](docs/screenshots/print-preview-desktop.png)](docs/en/screenshots/README.md)
 

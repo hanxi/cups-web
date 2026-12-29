@@ -123,7 +123,7 @@
               <input ref="invoiceInput" type="file" class="hidden" multiple @change="onInvoiceFileChange" />
               <div class="flex items-center justify-center gap-2 text-sm text-muted py-1">
                 <UIcon name="i-lucide-receipt" class="w-5 h-5" />
-                <span>{{ t('ui.upload_invoices_multiple_pdf_image_or_ofd_files_allowed') }}</span>
+                <span>{{ t('ui.upload_invoice_documents') }}</span>
               </div>
             </div>
             <div v-if="invoiceFiles.length > 0" class="space-y-1">
@@ -337,6 +337,21 @@
     </div>
 
     <!-- CUPS 任务列表弹窗（issue #60）：查看/取消 CUPS 未完成任务 -->
+    <UModal :open="passwordOpen" :title="t('ui.odf_password')" :description="t('ui.odf_password_help')"
+      @update:open="open => { if (!open) finishPassword(null) }">
+      <template #body>
+        <form class="space-y-3" @submit.prevent="finishPassword(documentPassword)">
+          <UInput v-model="documentPassword" type="password" :aria-label="t('ui.odf_password')"
+            autocomplete="off" autofocus required class="w-full" />
+          <p v-if="passwordRetry" class="text-error">{{ t('ui.odf_password_retry') }}</p>
+          <div class="flex justify-end gap-2">
+            <UButton variant="outline" color="neutral" @click="finishPassword(null)">{{ t('ui.cancel') }}</UButton>
+            <UButton type="submit" :disabled="!documentPassword">{{ t('ui.convert_to_pdf') }}</UButton>
+          </div>
+        </form>
+      </template>
+    </UModal>
+
     <UModal :title="t('ui.cups_jobs')" v-model:open="showJobsModal" :ui="{ content: 'max-w-3xl' }">
       <template #content>
         <div class="p-4 sm:p-6 space-y-3">
@@ -422,8 +437,8 @@ import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
 import { readPreference, writePreference } from '../locale-preference.js'
 import { apiFetch, readError } from '../utils/api'
 import { translateError } from '../utils/translate-error.js'
-import { isOfficeFile, isOFDFile } from '../utils/file'
-import { browserOfficeFormat, composeDocumentsLocally, convertOfficeLocally, convertOFDLocally, convertPhotosLocally, convertTextLocally, preparePDFLocally, reverseEvenPDFLocally, scalePDFLocally, watermarkPDFLocally } from '../utils/document-worker'
+import { browserOfficeFormat, isOfficeFile, isOFDFile } from '../utils/file'
+import { composeDocumentsLocally, convertOfficeLocally, convertOFDLocally, convertPhotosLocally, convertTextLocally, preparePDFLocally, reverseEvenPDFLocally, scalePDFLocally, watermarkPDFLocally } from '../utils/document-worker'
 import { appendPhotoUploads, isPhotoFile } from '../utils/photo-upload'
 import FileUpload from '../components/print/FileUpload.vue'
 import IdCardUpload from '../components/print/IdCardUpload.vue'
@@ -1628,10 +1643,34 @@ async function convertOfficeToPdf(file, forceAllowFallback, signal) {
   return resp.blob()
 }
 
+const passwordOpen = ref(false)
+const passwordRetry = ref(false)
+const documentPassword = ref('')
+let resolvePassword
+
+function finishPassword(value) {
+  passwordOpen.value = false
+  documentPassword.value = ''
+  resolvePassword?.(value)
+  resolvePassword = undefined
+}
+
+async function requestDocumentPassword(signal, retry) {
+  signal.throwIfAborted()
+  passwordRetry.value = retry
+  passwordOpen.value = true
+  const cancel = () => finishPassword(null)
+  signal.addEventListener('abort', cancel, { once: true })
+  try {
+    return await new Promise(resolve => { resolvePassword = resolve })
+  } finally {
+    signal.removeEventListener('abort', cancel)
+  }
+}
+
 // A server fallback requires consent for this file.
 async function prepareBrowserDocument(file) {
-  const format = browserOfficeFormat(file, localLegacyOffice)
-  const officeFormat = (format.endsWith('x') ? localModernOffice : localLegacyOffice) ? format : ''
+  const officeFormat = browserOfficeFormat(file, localLegacyOffice, localModernOffice)
   if (!officeFormat && !(localOFD && isOFDFile(file))) {
     if (webLite) throw new Error(t('ui.web_lite_supported_formats'))
     if (window.confirm(t('ui.local_conversion_unavailable_confirm_upload'))) return 'upload'
@@ -1641,7 +1680,24 @@ async function prepareBrowserDocument(file) {
   localConversion = controller
   try {
     if (!officeFormat) return await convertOFDLocally(file, controller.signal)
-    const result = await convertOfficeLocally(file, officeFormat, controller.signal, docxLocalFonts.value)
+    let result
+    let password = ''
+    for (;;) {
+      try {
+        result = await convertOfficeLocally(file, officeFormat, controller.signal, docxLocalFonts.value, password)
+        break
+      } catch (error) {
+        if (error.code !== 'ODF_PASSWORD') {
+          if (password) {
+            if (!controller.signal.aborted) toast.add({ title: t('ui.odf_conversion_failed'), color: 'error' })
+            return
+          }
+          throw error
+        }
+        password = await requestDocumentPassword(controller.signal, !!password)
+        if (!password) return
+      }
+    }
     if (controller.signal.aborted) return
     if (result.layoutChanged && !window.confirm(t('ui.office_local_layout_changed'))) return
     return result.pdf

@@ -1,4 +1,5 @@
 import { ref } from 'vue'
+import { browserOfficeFormat } from './file.js'
 import { apiFetch } from './api.js'
 import { t } from '../i18n.js'
 
@@ -26,23 +27,18 @@ export async function convertOFDLocally(file, signal) {
   return new Blob([result.data], { type: 'application/pdf' })
 }
 
-export function browserOfficeFormat(file, includeLegacy = false) {
-  const formats = includeLegacy ? /\.(docx?|xlsx?|pptx?)$/i : /\.(docx|xlsx|pptx)$/i
-  return formats.exec(file.name)?.[1].toLowerCase() || ''
-}
-
-export async function convertOfficeLocally(file, format, signal, fontFiles = []) {
+export async function convertOfficeLocally(file, format, signal, fontFiles = [], password = '') {
   const docxFonts = []
-  if (format === 'docx') {
+  if (['docx', 'odt', 'ods', 'odp'].includes(format)) {
     if (fontFiles.reduce((size, font) => size + font.size, 0) > 16 * 1024 * 1024) {
-      throw new Error('Local DOCX fonts exceed 16 MiB')
+      throw new Error('Local document fonts exceed 16 MiB')
     }
     for (const font of fontFiles) {
       signal.throwIfAborted()
       docxFonts.push(await font.arrayBuffer())
     }
   }
-  const result = await processDocument(file, { task: 'office', format, filename: file.name }, signal, docxFonts)
+  const result = await processDocument(file, { task: 'office', format, filename: file.name, password }, signal, docxFonts)
   return { pdf: new Blob([result.data], { type: 'application/pdf' }), layoutChanged: result.layoutChanged === true }
 }
 
@@ -100,10 +96,10 @@ export async function composeDocumentsLocally(files, mode, paper, includeLegacy,
   const documents = []
   for (const file of files) {
     const name = file.name.toLowerCase()
-    const format = file.type === 'application/pdf' || name.endsWith('.pdf') ? 'pdf'
-      : name.endsWith('.ofd') ? 'ofd'
-        : browserOfficeFormat(file, includeLegacy) ||
-          (file.type.startsWith('image/') || /\.(png|jpe?g|gif|bmp|tiff?|webp)$/.test(name) ? 'image' : '')
+    const format = browserOfficeFormat(file, includeLegacy) ||
+      (name.endsWith('.ofd') ? 'ofd'
+        : file.type === 'application/pdf' || name.endsWith('.pdf') ? 'pdf'
+          : file.type.startsWith('image/') || /\.(png|jpe?g|gif|bmp|tiff?|webp)$/.test(name) ? 'image' : '')
     if (!format) throw new Error('Unsupported composition input: ' + file.name)
     const bytes = await file.arrayBuffer()
     signal.throwIfAborted()

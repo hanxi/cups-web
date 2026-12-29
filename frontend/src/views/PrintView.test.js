@@ -5,7 +5,7 @@ import { runInNewContext } from 'node:vm'
 import { parse, compileScript } from '@vue/compiler-sfc'
 import { ref, computed, watch, effectScope, nextTick } from 'vue'
 import { appendPhotoUploads, isPhotoFile } from '../utils/photo-upload.js'
-import { isOfficeFile, isOFDFile } from '../utils/file.js'
+import { browserOfficeFormat, isOfficeFile, isOFDFile } from '../utils/file.js'
 import * as printSettings from '../utils/print-settings.js'
 import { i18n } from '../i18n.js'
 
@@ -637,7 +637,7 @@ test('Office printing uses the prepared PDF and asks before uploading an origina
       __CUPS_GO_LEGACY_OFFICE__: modern || !scenario.includes('disabled'),
       __CUPS_GO_OFFICE__: false,
       capabilities: { nativeConversion: !lite },
-      browserOfficeFormat: (file, legacy) => file.name.endsWith('.docx') ? 'docx' : legacy ? 'doc' : '',
+      browserOfficeFormat,
       isOfficeFile, isOFDFile,
       convertOfficeLocally: async file => {
         localAttempts++
@@ -690,6 +690,58 @@ test('Office printing uses the prepared PDF and asks before uploading an origina
       }
     } finally {
       state.clearFile()
+      scope.stop()
+    }
+  }
+})
+
+test('Protected ODF stays local across password retries, cancellation and errors', async () => {
+  const { descriptor } = parse(readFileSync(new URL('./PrintView.vue', import.meta.url), 'utf8'))
+  const script = compileScript(descriptor, { id: 'protected-odf' }).content
+  for (const scenario of ['open', 'cancel', 'replace', 'fail']) {
+    const file = new File(['encrypted'], 'Budget.ODS')
+    const pdf = new Blob(['%PDF converted'])
+    const attempts = []
+    const uploads = []
+    const component = runInNewContext(script.replace(/^import .*$/gm, '').replace('export default', 'const component =') + '\ncomponent', {
+      ref, computed, watch, nextTick, onMounted() {}, onUnmounted() {},
+      useI18n: () => i18n.global, readPreference: () => null, writePreference() {},
+      File, Blob, FormData, URL, AbortController, appendPhotoUploads, isPhotoFile, ...printSettings,
+      useToast: () => ({ add() {} }), localStorage: { getItem: () => null, setItem() {} },
+      __CUPS_GO_LEGACY_OFFICE__: false, __CUPS_GO_OFFICE__: true,
+      capabilities: { nativeConversion: true }, isOfficeFile, isOFDFile, browserOfficeFormat,
+      async convertOfficeLocally(source, format, signal, fonts, password) {
+        assert.equal(format, 'ods')
+        attempts.push(password)
+        if (password !== 'correct') throw Object.assign(new Error('locked'), { code: 'ODF_PASSWORD' })
+        if (scenario === 'fail') throw new Error('invalid content')
+        return { pdf }
+      },
+      window: { confirm: message => { uploads.push(message); return true } },
+      ...printComponentStubs,
+    })
+    const scope = effectScope()
+    const state = scope.run(() => setupPrintView(component))
+    try {
+      const pending = state.prepareBrowserDocument(file)
+      await new Promise(resolve => setImmediate(resolve))
+      assert.equal(state.passwordOpen.value, true)
+      assert.equal(state.passwordRetry.value, false)
+      state.documentPassword.value = 'wrong'
+      if (scenario === 'replace') state.clearFile()
+      else if (scenario === 'cancel') state.finishPassword(null)
+      else {
+        state.finishPassword(state.documentPassword.value)
+        await new Promise(resolve => setImmediate(resolve))
+        assert.equal(state.passwordRetry.value, true)
+        state.finishPassword('correct')
+      }
+      assert.equal(await pending, scenario === 'open' ? pdf : undefined)
+      assert.equal(state.passwordOpen.value, false)
+      assert.equal(state.documentPassword.value, '')
+      assert.deepEqual(attempts, ['open', 'fail'].includes(scenario) ? ['', 'wrong', 'correct'] : [''])
+      assert.deepEqual(uploads, [])
+    } finally {
       scope.stop()
     }
   }
