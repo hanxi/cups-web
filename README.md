@@ -45,6 +45,8 @@ docker compose up -d
 
 ARM64 设备可按打印机型号使用内置的 Epson ESC/P-R 驱动，或安装 [ESC/P-R 2 预编译包](docs/driver-management.md)。
 
+使用[联想 M7650DNF](docs/driver-management.md#lenovo-m7650dnf) 时，amd64 和 arm64 设备可一次安装打印和网络扫描驱动。
+
 非访客用户可在「管理 → 密钥」创建个人 API 密钥。管理员还可在「管理」中调整系统设置、管理字体，并在部署支持时管理驱动。
 
 1. 打开 [CUPS 管理页](http://localhost:631/admin)，用 `print` 和设置的密码添加并共享打印机。

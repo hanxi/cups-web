@@ -35,6 +35,7 @@ services:
       - OIDC_LOCAL_LOGIN=${OIDC_LOCAL_LOGIN:-true}
       - OIDC_BUTTON_TEXT=${OIDC_BUTTON_TEXT:-}
       - TRUSTED_ORIGINS=${TRUSTED_ORIGINS:-}
+      - M7650DNF_SCAN_HOSTS=${M7650DNF_SCAN_HOSTS:-}
       - CUPSADMIN=${CUPSADMIN:-print}
       - CUPSPASSWORD=${CUPSPASSWORD:-print}
       - TZ=${TZ:-Asia/Shanghai}

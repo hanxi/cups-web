@@ -24,15 +24,16 @@ type ScanDevice struct {
 // ScanOption 描述某台设备一项参数的可选值。value 类型统一为字符串,
 // 前端拿到后决定渲染成下拉框还是数字输入。
 type ScanOption struct {
-	Name    string   `json:"name"`
-	Title   string   `json:"title,omitempty"`
-	Type    string   `json:"type"` // list / range / string
-	Values  []string `json:"values,omitempty"`
-	Min     string   `json:"min,omitempty"`
-	Max     string   `json:"max,omitempty"`
-	Step    string   `json:"step,omitempty"`
-	Unit    string   `json:"unit,omitempty"`
-	Default string   `json:"default,omitempty"`
+	Name      string   `json:"name"`
+	Title     string   `json:"title,omitempty"`
+	Type      string   `json:"type"` // list / range / string
+	Values    []string `json:"values,omitempty"`
+	ADFValues []string `json:"adfValues,omitempty"` // Optional format restriction for the feeder.
+	Min       string   `json:"min,omitempty"`
+	Max       string   `json:"max,omitempty"`
+	Step      string   `json:"step,omitempty"`
+	Unit      string   `json:"unit,omitempty"`
+	Default   string   `json:"default,omitempty"`
 }
 
 // listScanDevices 调用 scanimage -L 列出可用设备。
@@ -54,7 +55,8 @@ func listScanDevices(ctx context.Context) ([]ScanDevice, string, error) {
 	cmd := exec.CommandContext(ctx, "scanimage", "-L", "-q")
 	out, err := cmd.CombinedOutput()
 	raw := string(out)
-	if err != nil {
+	extra := listM7650Devices(ctx)
+	if err != nil && len(extra) == 0 {
 		return nil, raw, fmt.Errorf("scanimage -L 失败: %w", err)
 	}
 
@@ -65,14 +67,14 @@ func listScanDevices(ctx context.Context) ([]ScanDevice, string, error) {
 			continue
 		}
 		if strings.Contains(strings.ToLower(line), "no scanners were identified") {
-			return devices, raw, nil
+			break
 		}
 		dev, ok := parseScanDeviceLine(line)
-		if ok {
+		if ok && !strings.HasPrefix(dev.Name, m7650Prefix) {
 			devices = append(devices, dev)
 		}
 	}
-	return devices, raw, nil
+	return append(devices, extra...), raw, nil
 }
 
 var scanDeviceLineRegexp = regexp.MustCompile("^device `([^']+)' is a (.+)$")
@@ -121,6 +123,9 @@ func listScanOptions(ctx context.Context, device string) (map[string]ScanOption,
 		var result struct{ Options map[string]ScanOption }
 		err := agentGet(ctx, "options?device="+url.QueryEscape(device), &result)
 		return result.Options, "", err
+	}
+	if strings.HasPrefix(device, m7650Prefix) {
+		return m7650Options(), "", nil
 	}
 	cmd := exec.CommandContext(ctx, "scanimage", "-A", "-d", device)
 	out, err := cmd.CombinedOutput()
@@ -303,7 +308,12 @@ func probeScanDevice(ctx context.Context, device string) (bool, string, error) {
 	}
 	probeCtx, cancel := context.WithTimeout(ctx, 12*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(probeCtx, "scanimage", "-A", "-d", device)
+	var cmd *exec.Cmd
+	if host, ok := strings.CutPrefix(device, m7650Prefix); ok {
+		cmd = exec.CommandContext(probeCtx, m7650Binary, "--host", host, "--info")
+	} else {
+		cmd = exec.CommandContext(probeCtx, "scanimage", "-A", "-d", device)
+	}
 	out, err := cmd.CombinedOutput()
 	if err == nil {
 		return true, "", nil

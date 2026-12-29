@@ -22,6 +22,20 @@ Epson 国行驱动包（`epson-cn`）仅支持 amd64。使用 AIO 或分体部�
 
 amd64、arm64 和 armhf 均使用预编译的 Debian 包。安装脚本校验 SHA256 后归档原包，供容器重建时恢复，无需在设备上编译。
 
+### Lenovo M7650DNF
+
+在 amd64 或 arm64 上，从「管理 → 驱动」安装 **Lenovo M7650DNF**，或执行以下命令。预编译的 Debian 包包含[专用打印和扫描驱动](https://github.com/lalasou/Lenovo-M7650DNF-driver)，保留系统的 brlaser 和 SANE。
+
+```sh
+docker compose exec cups driver-install m7650dnf
+```
+
+1. 在 CUPS 中添加网络打印队列，选择 **Lenovo M7650DNF** 专用 PPD。设备地址可填 `socket://192.168.1.50:9100`，将示例 IP 换成一体机的实际地址。也支持 `ipp`、`ipps` 和 `lpd`。
+2. 在网页「扫描」中点击「刷新设备」。CUPS Agent 从使用专用 PPD 的队列中提取 IP，同一 IP 只列一次。请确保容器能访问一体机的 TCP 54921 端口。
+3. 平板可扫描为 PNG、JPEG 或 PDF。选择 PDF 后可开启「逐页确认」。自动送稿器（ADF）仅支持 PDF，每次最多 30 页。
+
+如果用 USB 打印、通过网络扫描，或要补充其他设备，可在 Compose 的 `.env` 中设置 `M7650DNF_SCAN_HOSTS=192.168.1.50,192.168.1.51`，多个 IP 用英文逗号分隔。重建运行 CUPS Agent 的 AIO 或 CUPS 容器后刷新设备。
+
 ## 持久化
 
 默认挂载 `.drivers` 到 `/opt/cups-drivers/data`。重建容器时保留该目录和 `.etc`。启动时 `restore-drivers` 按以下顺序恢复每个驱动。

@@ -45,6 +45,8 @@ The default AIO container runs Web, CUPS and CUPS Agent with [driver management]
 
 On ARM64, use the built-in Epson ESC/P-R driver or install the [prebuilt ESC/P-R 2 package](docs/en/driver-management.md) for your model.
 
+On amd64 and arm64, the [Lenovo M7650DNF package](docs/en/driver-management.md#lenovo-m7650dnf) includes both printing and network scanning.
+
 Users with non-guest accounts can create personal API keys under **Administration → API keys**. Administrators can also manage system settings, fonts and drivers where supported.
 
 1. Open [CUPS administration](http://localhost:631/admin). Sign in as `print` with your chosen password, then add and share a printer.

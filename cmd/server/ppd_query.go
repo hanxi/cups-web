@@ -296,7 +296,9 @@ func listExistingQueues(ctx context.Context) (map[string]string, error) {
 	qctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
 
-	output, err := exec.CommandContext(qctx, "lpstat", "-v").Output()
+	cmd := exec.CommandContext(qctx, "lpstat", "-v")
+	cmd.Env = append(cmd.Environ(), "LC_ALL=C")
+	output, err := cmd.Output()
 	if err != nil {
 		// lpstat 在没有队列时可能返回非零退出码，但 stdout 仍有内容。
 		// 如果 stdout 为空才视为真正的错误。

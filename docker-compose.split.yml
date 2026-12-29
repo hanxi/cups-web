@@ -4,6 +4,7 @@ services:
     image: ${CUPS_IMAGE:-hanxi/cups-web:${CUPS_WEB_TAG:-dev}-cups}
     environment:
       CUPS_AGENT: "1"
+      M7650DNF_SCAN_HOSTS: ${M7650DNF_SCAN_HOSTS:-}
       CUPSADMIN: ${CUPSADMIN:-print}
       CUPSPASSWORD: ${CUPSPASSWORD:-print}
       TZ: ${TZ:-Asia/Shanghai}

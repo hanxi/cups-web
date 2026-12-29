@@ -147,6 +147,12 @@ var driversRegistry = []DriverMeta{
 		MatchPatterns: []string{`Kyocera ECOSYS M1025d`, `Kyocera FS-1025MFP`},
 	},
 	{
+		Name: "m7650dnf", DisplayName: "Lenovo M7650DNF",
+		Description: "联想 M7650DNF 一体机（专属 brlaser 打印驱动、网络平板与 ADF 扫描）",
+		Arch:        []string{"amd64", "arm64"}, NeedCompile: false,
+		MatchPatterns: []string{`(?:^|Lenovo[ -]*|联想[ -]*)M7650DNF\b`},
+	},
+	{
 		Name: "gutenprint", DisplayName: "Gutenprint",
 		Description: "Gutenprint 高质量打印驱动（支持大量打印机型号）",
 		Arch:        []string{"amd64", "arm64"}, NeedCompile: false,

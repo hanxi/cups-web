@@ -511,6 +511,9 @@ func runScanimage(ctx context.Context, logBuf *scanBuffer, device, mode string, 
 	if useCUPSAgent() {
 		return fetchScanPage(ctx, logBuf, agentPage{device, mode, dpi, source, format}, outputPath)
 	}
+	if host, ok := strings.CutPrefix(device, m7650Prefix); ok {
+		return runM7650Scan(ctx, logBuf, host, mode, dpi, source, format, outputPath)
+	}
 	args := []string{
 		"-d", device,
 		"--mode", mode,

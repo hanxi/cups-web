@@ -22,6 +22,20 @@ The Epson China package (`epson-cn`) is available only on amd64. In AIO and spli
 
 On amd64, arm64 and armhf, the installer verifies the SHA256 checksum of the prebuilt Debian package and archives it for restoration. No local compilation is needed.
 
+### Lenovo M7650DNF
+
+On amd64 or arm64, install **Lenovo M7650DNF** under **Administration → Drivers** or run the command below. The prebuilt Debian package includes [dedicated print and scan drivers](https://github.com/lalasou/Lenovo-M7650DNF-driver) and leaves the system brlaser and SANE drivers in place.
+
+```sh
+docker compose exec cups driver-install m7650dnf
+```
+
+1. Add a network queue in CUPS and select the **Lenovo M7650DNF** PPD. Use a device URI such as `socket://192.168.1.50:9100`, replacing the example IP with the printer's address. You can also use `ipp`, `ipps` or `lpd`.
+2. On the **Scan** page, select **Refresh devices**. CUPS Agent reads IP addresses from queues using this PPD and lists each address once. Make sure the container can reach the scanner on TCP port 54921.
+3. The flatbed supports PNG, JPEG and PDF. For PDF, you can select **Confirm each page manually**. The automatic document feeder (ADF) supports PDF only, up to 30 pages per job.
+
+For USB printing with network scanning, or to add extra scanners, set `M7650DNF_SCAN_HOSTS=192.168.1.50,192.168.1.51` in your Compose `.env` file. Separate multiple IP addresses with commas. Recreate the AIO or CUPS container running CUPS Agent and refresh the device list.
+
 ## Persistence
 
 The default deployment mounts `.drivers` at `/opt/cups-drivers/data`. Keep this directory and `.etc` when recreating containers. On startup, `restore-drivers` restores each driver in order.

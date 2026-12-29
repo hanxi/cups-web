@@ -293,11 +293,12 @@ const resolutionSelectItems = computed(() => [
 ])
 // 选「自定义…」时的数值输入;前端按后端 parseResolution 同样的 50..4800 校验。
 const customResolution = ref('')
+const adfFormats = ref([])
 const formatItems = computed(() => ([
   { value: 'png', label: t('ui.png_lossless_bitmap') },
   { value: 'jpeg', label: t('ui.jpeg_smaller_bitmap') },
   { value: 'pdf', label: t('ui.pdf_single_page_lossless') }
-]))
+]).filter(item => !sourceIsAdf.value || !adfFormats.value.length || adfFormats.value.includes(item.value)))
 // 动态从 /api/scan/options 拉;后端返回不足时用默认单项 Flatbed 兜底。
 const deviceSources = ref([])
 const sourceItems = computed(() => deviceSources.value.length
@@ -321,6 +322,12 @@ const currentProbe = computed(() => {
 const sourceIsAdf = computed(() => {
   const s = String(form.value.source || '').toLowerCase()
   return s.includes('adf') || s.includes('feeder')
+})
+
+watch(formatItems, items => {
+  if (items.length && !items.some(item => item.value === form.value.format)) {
+    form.value.format = items[0].value
+  }
 })
 
 const loadingOptions = ref(false)
@@ -450,6 +457,7 @@ async function loadOptions(device) {
     form.value.resolution = '300'
   }
   nativePDF.value = false
+  adfFormats.value = []
   form.value.source = ''
   form.value.pages = 1
   loadingOptions.value = !!device
@@ -460,6 +468,7 @@ async function loadOptions(device) {
     const data = await resp.json()
     if (request !== optionsRequest) return
     const opts = data.options || {}
+    adfFormats.value = opts.format?.adfValues || []
     nativePDF.value = opts.format?.type === 'list' &&
       !!opts.format.values?.some(v => v.trim().toLowerCase() === 'pdf')
     if (opts.source?.type === 'list' && opts.source.values?.length) {

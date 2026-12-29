@@ -91,3 +91,30 @@ test('native PDF uses a single backend call and ignores the feeder count', async
   assert.equal(jobs[0].pages, 1)
   assert.equal(jobs[0].source, 'ADF')
 })
+
+test('feeder formats apply only to the selected source and device', async t => {
+  const { state, form, requests, jobs } = scanner(t)
+  const formats = () => Array.from(state.formatItems.value, item => item.value)
+  form.device = 'A'
+  form.format = 'png'
+  requests[0].resolve({
+    ok: true,
+    json: async () => ({ options: {
+      source: { type: 'list', values: ['Flatbed', 'ADF'] },
+      format: { type: 'list', values: ['png', 'jpeg', 'pdf'], adfValues: ['pdf'] }
+    } })
+  })
+  await ready()
+  assert.equal(form.format, 'png')
+  form.source = 'ADF'
+  await ready()
+  assert.deepEqual(formats(), ['pdf'])
+  await state.startScan()
+  assert.equal(jobs[0].format, 'pdf')
+  form.source = 'Flatbed'
+  assert.deepEqual(formats(), ['png', 'jpeg', 'pdf'])
+  form.device = 'B'
+  requests[1].resolve(options(['ADF'], '300'))
+  await ready()
+  assert.deepEqual(formats(), ['png', 'jpeg', 'pdf'])
+})
