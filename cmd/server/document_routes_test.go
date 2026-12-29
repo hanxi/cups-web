@@ -1,6 +1,7 @@
 package main
 
 import (
+	"archive/zip"
 	"bytes"
 	"crypto/sha256"
 	"io"
@@ -115,7 +116,7 @@ func TestDocumentConversionsDoNotUseCompatibilityTools(t *testing.T) {
 	t.Setenv("EXTERNAL_CALL_MARKER", marker)
 	ctx := t.Context()
 
-	for _, ext := range []string{"doc", "docx", "xls", "xlsx", "ppt", "pptx", "ofd"} {
+	for _, ext := range []string{"doc", "docx", "xls", "xlsx", "ppt", "pptx", "odt", "ods", "odp", "ofd"} {
 		name := "invalid." + ext
 		in := writeTempFile(t, []byte("invalid document"), name)
 		convert := func() (string, func(), error) { return convertOfficeToPDF(ctx, in, name) }
@@ -163,9 +164,9 @@ type documentPrintFixture struct {
 func officePrintFixtures(t *testing.T, dir string) []documentPrintFixture {
 	t.Helper()
 	var fixtures []documentPrintFixture
-	for _, ext := range []string{"doc", "xls", "ppt", "docx", "xlsx", "pptx"} {
+	for _, ext := range []string{"doc", "xls", "ppt", "docx", "xlsx", "pptx", "odt", "ods", "odp"} {
 		folder := "legacy"
-		if strings.HasSuffix(ext, "x") {
+		if ext != "doc" && ext != "xls" && ext != "ppt" {
 			folder = "office"
 		}
 		matches, err := filepath.Glob(filepath.Join(dir, folder, "*."+ext))
@@ -245,6 +246,7 @@ func TestNativeDocumentsThroughConvertAPIAndScheduledPrinting(t *testing.T) {
 		{"office/SampleSS.xlsx", 2},
 		{"office/SampleShow.pptx", 2},
 		{"office/hello.ofd", 1},
+		{"office/sample.odt", 1}, {"office/sample.ods", 1}, {"office/sample.odp", 2},
 	}
 	if os.Getenv("CUPS_WEB_TEST_OFFICE_CORPUS") == "1" {
 		fixtures = officePrintFixtures(t, fixtureDir)
@@ -415,6 +417,51 @@ func TestPreparedPDFValidation(t *testing.T) {
 			accepted := acceptPreparedPDF(response, tc.path, fileKindPDF, tc.multi, tc.watermark, tc.scaling, tc.pageSet)
 			if accepted != (tc.status == http.StatusOK) || response.Code != tc.status {
 				t.Fatalf("accepted = %t, status = %d, want %d", accepted, response.Code, tc.status)
+			}
+		})
+	}
+}
+
+func TestProtectedOpenDocumentConversion(t *testing.T) {
+	requireNativeDocumentPreparation(t)
+	previous := appStore
+	appStore, _ = scheduledTestStore(t)
+	t.Cleanup(func() { appStore = previous })
+	// An encrypted manifest must prompt for a password before content is read.
+	var input bytes.Buffer
+	archive := zip.NewWriter(&input)
+	manifest, err := archive.Create("META-INF/manifest.xml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = io.WriteString(manifest, `<manifest:manifest xmlns:manifest="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0">
+ <manifest:file-entry manifest:full-path="content.xml"><manifest:encryption-data/></manifest:file-entry>
+ </manifest:manifest>`); err != nil {
+		t.Fatal(err)
+	}
+	if err := archive.Close(); err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct {
+		name     string
+		password string
+		status   int
+	}{
+		{"password required", "", http.StatusUnprocessableEntity},
+		{"password length limit", strings.Repeat("x", 4097), http.StatusBadRequest},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			req := photoUploadRequest(t, "/api/convert", "file", input.Bytes(), 1, map[string]string{"odf_password": tt.password})
+			req.URL.RawQuery = "odf_password=ignored"
+			if err := req.ParseMultipartForm(1 << 20); err != nil {
+				t.Fatal(err)
+			}
+			defer req.MultipartForm.RemoveAll()
+			req.MultipartForm.File["file"][0].Filename = "Protected.ODT"
+			res := httptest.NewRecorder()
+			convertHandler(res, req)
+			if res.Code != tt.status || res.Header().Get("Content-Type") == "application/pdf" || strings.Contains(res.Body.String(), "ignored") {
+				t.Fatalf("unexpected response %d %q", res.Code, res.Body.String())
 			}
 		})
 	}

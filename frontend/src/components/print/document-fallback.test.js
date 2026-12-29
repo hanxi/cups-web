@@ -24,7 +24,7 @@ test('Office and OFD files labeled as images still use document batch printing',
   const state = setupComponent('./FileUpload.vue', {}, { isOfficeFile, isOFDFile, isPhotoFile },
     (...args) => events.push(args))
   const photo = new File(['photo'], 'photo.jpg', { type: 'image/jpeg' })
-  for (const name of ['report.doc', 'budget.xls', 'slides.ppt', 'invoice.ofd']) {
+  for (const name of ['report.doc', 'budget.xls', 'slides.ppt', 'text.odt', 'sheet.ods', 'slides.odp', 'invoice.ofd']) {
     const files = [photo, new File(['document'], name, { type: 'image/jpeg' })]
     state.onDrop({ dataTransfer: { files } })
     const [event, selected] = events.at(-1)

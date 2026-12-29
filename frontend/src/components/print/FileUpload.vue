@@ -42,7 +42,7 @@
         </div>
       </div>
 
-      <label v-if="/\.docx$/i.test(selectedFile?.name || '') && !converted" class="block text-xs text-muted">
+      <label v-if="/\.(docx|od[tsp])$/i.test(selectedFile?.name || '') && !converted" class="block text-xs text-muted">
         {{ t('ui.docx_local_fonts') }}
         <input
           type="file"
@@ -131,7 +131,7 @@ import { useI18n } from 'vue-i18n'
 import { isPhotoFile } from '../../utils/photo-upload'
 import { ref, computed } from 'vue'
 import { formatFileSize } from '../../utils/format'
-import { isOfficeFile, isOFDFile } from '../../utils/file'
+import { isOfficeFile, isOFDFile, officeExtensions } from '../../utils/file'
 
 const { t } = useI18n()
 
@@ -162,8 +162,7 @@ const emit = defineEmits(['file-selected', 'files-selected', 'files-batch-select
 
 const liteFileAccept = computed(() => {
   if (!props.webLite) return undefined
-  const formats = '.pdf,.ofd,.docx,.xlsx,.pptx,.txt,.md,.html,text/*,.jpg,.jpeg,.png,.gif,.heic,.heif'
-  return props.localLegacyOffice ? formats + ',.doc,.xls,.ppt' : formats
+  return ['.pdf', '.ofd', officeExtensions(props.localLegacyOffice), '.txt,.md,.html,text/*,.jpg,.jpeg,.png,.gif,.heic,.heif'].join(',')
 })
 const supportedFormatsLabel = computed(() => {
   if (!props.webLite) return 'ui.supports_pdf_word_excel_powerpoint_ofd_and_images_multiple_images'

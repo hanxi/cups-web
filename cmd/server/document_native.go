@@ -80,7 +80,7 @@ func renderPDFPageWithGo(ctx context.Context, path string, page int) ([]byte, in
 // families the document declared but no resolver could supply. A PDF is
 // produced either way — the renderer falls back to its own faces — so the
 // caller can show the user what to install instead of refusing to print.
-func convertOfficeWithGo(ctx context.Context, inputPath, outputPath, format, filename string) ([]string, error) {
+func convertOfficeWithGo(ctx context.Context, inputPath, outputPath, format, filename string, password []byte) ([]string, error) {
 	input, err := os.Open(inputPath)
 	if err != nil {
 		return nil, err
@@ -97,10 +97,14 @@ func convertOfficeWithGo(ctx context.Context, inputPath, outputPath, format, fil
 	}
 	fonts := currentFonts()
 	converter := docconvert.NewOfficeConverter(fonts.regular(), "")
-	if format == "docx" {
-		converter.WithDOCXFonts(fonts.resolver())
+	switch format {
+	case "docx", "odt", "ods", "odp":
+		converter.WithOfficeFonts(fonts.resolver())
 	}
-	warnings, missingFonts, convertErr := converter.ConvertNamedReport(ctx, input, info.Size(), output, format, filename)
+	warnings, missingFonts, convertErr := converter.ConvertWithOptions(ctx, input, info.Size(), output, docconvert.OfficeOptions{
+		Format: format, Filename: filename,
+		ODF: docconvert.ODFOptions{Password: password},
+	})
 	if err := errors.Join(convertErr, output.Close()); err != nil {
 		return nil, err
 	}

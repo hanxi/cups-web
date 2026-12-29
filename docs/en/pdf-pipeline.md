@@ -14,7 +14,11 @@ Both installation paths check the exact size and SHA-256 against the embedded ma
 
 ## Document conversion
 
-`docconvert` is shared by native Go and browser WASM builds. It handles DOC/DOCX, XLS/XLSX, PPT/PPTX, and OFD. The browser prepares one PDF for preview and printing; APIs and scheduled jobs use native Go. Web Lite accepts only browser-prepared PDFs.
+`docconvert` is shared by native Go and browser WASM builds. It handles DOC/DOCX, XLS/XLSX, PPT/PPTX, ODT, ODS, ODP, and OFD. The browser prepares one PDF for preview and printing; APIs and scheduled jobs use native Go. Web Lite accepts only browser-prepared PDFs.
+
+OpenDocument text (ODT), spreadsheets (ODS), and presentations (ODP) use the modern Office browser conversion setting. LibreOffice is optional. Preview complex layouts, sheet breaks, calculated values, and chart labels before printing. Conversion reads packaged resources only. It does not run macros or refresh external data.
+
+Enter a password in the browser for supported encrypted documents. Canceling or entering an incorrect password does not automatically upload the original. Printing, reprinting, and scheduling use the **unencrypted PDF**, which the server may retain according to print history settings. API clients can send the one-time `odf_password` field alongside `file` in the multipart body of `POST /api/convert` over HTTPS. Keep passwords out of URLs. A missing or incorrect password returns 422. Convert protected files first and submit the resulting PDF for printing or scheduling.
 
 When a DOCX table defines all column widths and omits the overall table width and layout mode, conversion preserves those column widths. Oversized tables can still shrink to fit. Check line wrapping and repeated headers in the preview before printing a multi-page table.
 

@@ -27,7 +27,7 @@
 
 </div>
 
-在浏览器中预览和打印 PDF、Office、OFD、图片和文本。支持多用户、打印预置、定时打印和历史记录重打。
+在浏览器中预览和打印 PDF、Office、OpenDocument（ODT、ODS、ODP）、OFD、图片和文本。支持多用户、打印预置、定时打印和历史记录重打。
 
 [![打印设置与 PDF 预览](docs/screenshots/print-preview-desktop.png)](docs/screenshots/README.md)
 

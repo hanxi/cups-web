@@ -221,7 +221,7 @@ func printHandler(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusUnsupportedMediaType, "Web Lite requires a prepared PDF")
 		return
 	case kind == fileKindOffice:
-		outPath, cleanup, missing, err := convertOfficeToPDFWithFonts(countCtx, storedAbs, fh.Filename)
+		outPath, cleanup, missing, err := convertOfficeToPDFWithFonts(countCtx, storedAbs, fh.Filename, nil)
 		if err != nil {
 			_ = os.Remove(storedAbs)
 			writeJSONError(w, http.StatusBadRequest, convertErrMsg(err))

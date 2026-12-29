@@ -44,7 +44,7 @@ test('Legacy Office, PPTX and XLSX share packaged fonts without reading the DOCX
     return { families: ['calibri'], substitutes: ['Carlito'] }
   }
   const { load, registered, requests } = createWorker({
-    cupsWebDOCFontPlan: plan, cupsWebXLSFontPlan: plan, cupsWebPPTFontPlan: plan, cupsWebPPTXFontPlan: plan, cupsWebXLSXFontPlan: plan,
+    cupsWebOfficeFontPlan: plan,
   })
   const files = ['doc', 'xls', 'ppt', 'pptx', 'xlsx', 'pdf'].map((format, i) => ({ format, bytes: new Uint8Array([i]).buffer }))
   await load(bytes, files, [bytes])
@@ -56,8 +56,9 @@ test('Legacy Office, PPTX and XLSX share packaged fonts without reading the DOCX
 
 test('mixed printing keeps local and catalog fonts separate from bundled substitutes', async () => {
   const { load, registered, requests } = createWorker({
-    cupsWebDOCXFontPlan: () => ({ families: ['cambria'], substitutes: ['Caladea'] }),
-    cupsWebPPTXFontPlan: () => ({ families: ['calibri'], substitutes: ['Carlito'] }),
+    cupsWebOfficeFontPlan: (_, format) => format === 'docx'
+      ? { families: ['cambria'], substitutes: ['Caladea'] }
+      : { families: ['calibri'], substitutes: ['Carlito'] },
   }, [
     { families: ['calibri'], name: 'slides.ttf', size: 5 },
     { families: ['cambria'], name: 'body font.ttf', size: 5 },
@@ -70,21 +71,21 @@ test('mixed printing keeps local and catalog fonts separate from bundled substit
   assert.deepEqual(registered.map(fonts => fonts.length), [2, 8])
 })
 
-test('a cached WASM build with only the DOCX font API still receives a single font list', async () => {
-  const received = []
-  const { load, requests } = createWorker({
-    cupsWebDOCXFontPlan: () => ({ families: [], substitutes: ['Carlito'] }),
-    cupsWebRegisterOfficeFonts: undefined,
-    cupsWebRegisterDOCXFonts: fonts => { received.push(fonts.length) },
+test('password errors reach the caller before any catalog requests or font registration', async () => {
+  const { load, registered, requests } = createWorker({
+    cupsWebOfficeFontPlan: (_, format, password) => {
+      assert.equal(format, 'ods')
+      assert.equal(password, 'retry')
+      return { error: 'password required or incorrect', code: 'ODF_PASSWORD' }
+    },
   })
-  await load(bytes, [{ format: 'xlsx', bytes }])
-  assert.equal(requests.length, 0)
-  await load(bytes, [{ format: 'docx', bytes }], [bytes])
-  assert.deepEqual(received, [5])
+  await assert.rejects(load(bytes, [{ format: 'ods', bytes, password: 'retry' }]), { code: 'ODF_PASSWORD' })
+  assert.deepEqual(requests, [])
+  assert.deepEqual(registered, [])
 })
 
 test('a failed font plan stops the batch before registering partial font data', async () => {
-  const { load, registered } = createWorker({ cupsWebDOCFontPlan: () => ({ error: 'invalid document' }) })
+  const { load, registered } = createWorker({ cupsWebOfficeFontPlan: () => ({ error: 'invalid document' }) })
   await assert.rejects(load(bytes, [{ format: 'doc', bytes }]), /invalid document/)
   assert.equal(registered.length, 0)
 })
@@ -92,7 +93,7 @@ test('a failed font plan stops the batch before registering partial font data', 
 test('缺少可选样式字体接口时仍能转换 DOCX', async () => {
   const { load, registered, requests } = createWorker({
     cupsWebDOCXStyleFonts: undefined,
-    cupsWebDOCXFontPlan: () => ({ families: [], substitutes: [] }),
+    cupsWebOfficeFontPlan: () => ({ families: [], substitutes: [] }),
   })
   await load(bytes, [{ format: 'docx', bytes }])
   assert.deepEqual(requests, ['./docconvert/DejaVuSans.ttf?v=test'])
@@ -103,10 +104,20 @@ test('minimal fonts use the mounted regular face and still resolve shared DOCX f
   const { load, loadBold, requests, registered } = createWorker({
     cupsWebMinimalFonts: true,
     cupsWebDOCXStyleFonts: undefined,
-    cupsWebDOCXFontPlan: () => ({ families: ['calibri'], substitutes: ['Carlito'] }),
+    cupsWebOfficeFontPlan: () => ({ families: ['calibri'], substitutes: ['Carlito'] }),
   }, [{ families: ['carlito'], name: 'custom.ttf', size: bytes.length }])
   await load(bytes, [{ format: 'docx', bytes }], [bytes])
   assert.equal(await new Promise(loadBold), null)
   assert.deepEqual(requests, ['./api/document-fonts', './api/document-fonts/custom.ttf'])
   assert.deepEqual(registered.map(fonts => fonts.length), [2, 0])
+})
+
+test('ODF uses the shared font catalog without mounting the DOCX runtime', async () => {
+  const plan = () => ({ families: ['budget'], substitutes: [] })
+  const { load, requests, registered } = createWorker({
+    cupsWebOfficeFontPlan: plan,
+  }, [{ families: ['budget'], name: 'budget.ttf', size: bytes.length }])
+  await load(bytes, ['odt', 'ods', 'odp'].map(format => ({ format, bytes })), [bytes])
+  assert.deepEqual(requests, ['./api/document-fonts', './api/document-fonts/budget.ttf'])
+  assert.equal(registered[0].length, 2)
 })

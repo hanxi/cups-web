@@ -42,7 +42,7 @@ Web queries `/v1/capabilities` over a private Unix socket. Web checks administra
 
 Web and Web Lite embed the same UI and Chinese fallback font. The UI reads server capabilities from `/api/auth/config` at startup. Both editions install the [browser conversion engine](pdf-pipeline.md) on demand. Web retains native Go conversion. Lite accepts prepared PDFs only.
 
-`docconvert` handles DOC, DOCX, XLS, XLSX, PPT, PPTX, and OFD in native Go and browser WASM. Web images include no Office suite, Java converter, or Ghostscript. The browser prepares the PDF used for both preview and print; server APIs and scheduled jobs use the native Go library. PDF repair and scaling preserve vectors and searchable text when possible. An image-only result requires explicit user confirmation.
+`docconvert` handles DOC, DOCX, XLS, XLSX, PPT, PPTX, ODT, ODS, ODP, and OFD in native Go and browser WASM. Web images include no Office suite, Java converter, or Ghostscript. The browser prepares the PDF used for both preview and print; server APIs and scheduled jobs use the native Go library. PDF repair and scaling preserve vectors and searchable text when possible. An image-only result requires explicit user confirmation.
 
 ### Ghostscript in the CUPS image
 

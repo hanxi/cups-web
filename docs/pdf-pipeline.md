@@ -14,7 +14,11 @@
 
 ## 文档转换
 
-`docconvert` 是原生 Go 与浏览器 WASM 共用的库，负责 DOC/DOCX、XLS/XLSX、PPT/PPTX 和 OFD。浏览器优先生成预览与打印共用的 PDF；API 和定时任务使用原生 Go。Web Lite 只接收浏览器准备好的 PDF。
+`docconvert` 是原生 Go 与浏览器 WASM 共用的库，负责 DOC/DOCX、XLS/XLSX、PPT/PPTX、ODT、ODS、ODP 和 OFD。浏览器优先生成预览与打印共用的 PDF；API 和定时任务使用原生 Go。Web Lite 只接收浏览器准备好的 PDF。
+
+OpenDocument 文本文档（ODT）、电子表格（ODS）和演示文稿（ODP）共用现代 Office 浏览器转换开关。无需安装 LibreOffice。复杂版式、跨页表格、计算结果和图表标签请先用预览核对。转换只读取包内资源，不执行宏或刷新外部数据。
+
+打开受支持的加密文档时，在浏览器中输入密码。取消或密码错误时不会自动上传原件。打印、重打或定时任务使用转换后的**未加密 PDF**，服务器可能按历史记录设置保留该文件。使用 API 时，可在 `POST /api/convert` 的 multipart 请求体中随 `file` 发送一次性字段 `odf_password`，请使用 HTTPS。不要把密码写入 URL。需要密码或密码错误时返回 422。直接打印或定时打印加密文件前，先转换并提交 PDF。
 
 DOCX 表格完整指定了各列宽度，且未另设表格总宽度或布局方式时，转换器按原稿列宽排版。超出可用宽度的表格仍可缩小。打印跨页表格时，请在预览中核对单元格换行和重复表头的位置。
 

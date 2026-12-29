@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"io"
 	"mime"
 	"net/http"
@@ -11,6 +12,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+
+	"github.com/hanxi/docconvert"
 )
 
 func convertHandler(w http.ResponseWriter, r *http.Request) {
@@ -214,7 +217,19 @@ func convertHandler(w http.ResponseWriter, r *http.Request) {
 			outCleanup = func() {}
 		}
 	default:
-		outPath, outCleanup, rendererMissing, err = convertOfficeToPDFWithFonts(ctx, inPath, fh.Filename)
+		// Only the conversion endpoint accepts a one-shot password, never a URL or a stored job.
+		value := r.PostForm.Get("odf_password")
+		if len(value) > 4096 {
+			writeJSONError(w, http.StatusBadRequest, "OpenDocument password is too long")
+			return
+		}
+		password := []byte(value)
+		outPath, outCleanup, rendererMissing, err = convertOfficeToPDFWithFonts(ctx, inPath, fh.Filename, password)
+		clear(password)
+		if errors.Is(err, docconvert.ErrODFPassword) {
+			writeJSONError(w, http.StatusUnprocessableEntity, err.Error())
+			return
+		}
 	}
 	if err != nil {
 		writeJSONError(w, http.StatusInternalServerError, convertErrMsg(err))
