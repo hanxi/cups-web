@@ -54,17 +54,37 @@ const capabilityCases = [
   ['host install opt-in', { install: false, uploadDeb: true, cupsClient: true, reason: 'host-install-optin' }, false, true, false],
   ['legacy backend', null, true, true, false]
 ]
+function setupDriverList(capabilities) {
+  const component = runInNewContext(script.replace(/^import .*$/gm, '').replace('export default', 'const component =') + '\ncomponent', {
+    ...vue, WindowsPrinter: {}, useI18n: () => i18n.global, translateError,
+    onMounted() {}, onUnmounted() {},
+    useToast: () => ({ add() {}, clear() {} }),
+    AbortSignal, setTimeout: resolve => { resolve(); return 1 }, clearTimeout() {},
+    apiFetch: async () => ({ ok: true, json: async () => ({ drivers: [], capabilities }) })
+  })
+  const scope = vue.effectScope()
+  const state = scope.run(() => component.setup({}, { expose() {}, emit() {} }))
+  return { scope, state }
+}
+
+test('Epson alternatives appear only for the unsupported China package on ARM64', () => {
+  const { scope, state } = setupDriverList()
+  const china = { name: 'epson-cn', arch: ['amd64'] }
+  try {
+    state.currentArch.value = 'arm64'
+    assert.equal(state.showEpsonArmHint(china), true)
+    assert.equal(state.showEpsonArmHint({ ...china, name: 'other' }), false)
+    assert.equal(state.showEpsonArmHint({ ...china, arch: ['arm64'] }), false)
+    for (const arch of ['amd64', 'armhf', '']) {
+      state.currentArch.value = arch
+      assert.equal(state.showEpsonArmHint(china), false)
+    }
+  } finally { scope.stop() }
+})
+
 for (const [name, capabilities, canInstall, canUploadDeb, needsCupsClient] of capabilityCases) {
   test(`driver capabilities gate the page: ${name}`, async () => {
-    const component = runInNewContext(script.replace(/^import .*$/gm, '').replace('export default', 'const component =') + '\ncomponent', {
-      ...vue, WindowsPrinter: {}, useI18n: () => i18n.global, translateError,
-      onMounted() {}, onUnmounted() {},
-      useToast: () => ({ add() {}, clear() {} }),
-      AbortSignal, setTimeout: resolve => { resolve(); return 1 }, clearTimeout() {},
-      apiFetch: async () => ({ ok: true, json: async () => ({ drivers: [], capabilities }) })
-    })
-    const scope = vue.effectScope()
-    const state = scope.run(() => component.setup({}, { expose() {}, emit() {} }))
+    const { scope, state } = setupDriverList(capabilities)
     try {
       await state.loadDrivers()
       assert.equal(state.canInstall.value, canInstall, 'canInstall')

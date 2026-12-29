@@ -172,6 +172,9 @@
           <template #displayName-cell="{ row }">{{ translateError(row.original.displayName) }}</template>
           <template #description-cell="{ row }">
             <span>{{ translateError(row.original.description) }}</span>
+            <p v-if="showEpsonArmHint(row.original)" class="text-sm text-muted whitespace-normal">
+              {{ t('ui.epson_arm64_hint') }}
+            </p>
             <UBadge v-if="row.original.needCompile" color="warning" size="xs" class="ml-1">{{ t('ui.compilation_required') }}</UBadge>
           </template>
           <template #arch-cell="{ row }">
@@ -857,6 +860,10 @@ const driverColumns = computed(() => ([
 function archSupported(arch) {
   if (!arch || !arch.length) return true
   return arch.includes('all') || arch.includes(currentArch.value)
+}
+
+function showEpsonArmHint(driver) {
+  return currentArch.value === 'arm64' && driver?.name === 'epson-cn' && !archSupported(driver.arch)
 }
 
 function formatDate(dateStr) {

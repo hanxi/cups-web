@@ -16,6 +16,12 @@ docker compose exec cups driver-list --installed
 
 卸载前先确认没有队列依赖该驱动，再运行 `docker compose exec cups driver-remove canon-ufr2`。
 
+### ARM64 上的 Epson 喷墨打印机
+
+Epson 国行驱动包（`epson-cn`）仅支持 amd64。使用 AIO 或分体部署时，先在内置的 ESC/P-R 驱动中查找型号，例如 L805、L455。使用 L14150、L8050 等机型时，在「管理 → 驱动」安装 **Epson ESC/P-R 2**（`escpr2`），再添加队列并选择对应型号。
+
+amd64、arm64 和 armhf 均使用预编译的 Debian 包。安装脚本校验 SHA256 后归档原包，供容器重建时恢复，无需在设备上编译。
+
 ## 持久化
 
 默认挂载 `.drivers` 到 `/opt/cups-drivers/data`。重建容器时保留该目录和 `.etc`。启动时 `restore-drivers` 按以下顺序恢复每个驱动。

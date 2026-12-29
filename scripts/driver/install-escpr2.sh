@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# 编译并安装 Epson ESC/P-R 2 驱动。
+# 安装 Epson ESC/P-R 2 驱动。
 #
 # 支持 ET-18100, L8050, L8160, WF-7840 等新款 Epson 喷墨打印机的完整功能（含无边距打印）。
-# Debian 官方仓库不提供此包，从 Epson 源码编译。
+# Debian 官方仓库不提供此包，优先安装项目 Release 中的预编译包。
 #
 # 注：apt 阶段的 libcups2-dev / libcupsimage2-dev 不再单独安装——上一步源码编译
 # CUPS 的 `make install` 已把 cups/cupsimage 的头文件与 .so 放入 /usr/include 与
@@ -16,13 +16,8 @@
 # 源码 tarball / 预编译 deb，下载失败则脚本以非零退出码结束（fail-fast），
 # 避免发布镜像里缺少 ESCPR2 驱动却静默成功。
 #
-# 安装策略：
-#   amd64 / armhf → 直接 dpkg 安装预编译 .deb（省 5~10 分钟编译时间）
-#   其他架构（arm64 等） → 回退到源码编译
-# 升级版本：① 在本仓库的 Releases 里上传新版 tarball + amd64/armhf deb；
-#          ② 修改下方 ESCPR2_VERSION / ESCPR2_MIRROR_URL /
-#             ESCPR2_DEB_AMD64_URL / ESCPR2_DEB_ARMHF_URL；
-#          ③ 同步更新三个 SHA256 常量（下载走 github-download.sh，缺哈希直接拒绝）。
+# amd64、arm64、armhf 使用预编译包，其他架构保留源码编译路径。
+# 升级时先上传源码和三个架构的 deb，再同步更新版本、下载地址和 SHA256。
 
 set -eo pipefail
 
@@ -34,11 +29,13 @@ ESCPR2_VERSION="1.2.39"
 # 升级版本时上传新文件到同一 release，无需创建新 tag。
 ESCPR2_MIRROR_URL="https://github.com/hanxi/cups-web/releases/download/cups-driver/epson-inkjet-printer-escpr2-1.2.39-1.tar.gz"
 ESCPR2_DEB_AMD64_URL="https://github.com/hanxi/cups-web/releases/download/cups-driver/epson-inkjet-printer-escpr2_1.2.39-1_amd64.deb"
+ESCPR2_DEB_ARM64_URL="https://github.com/hanxi/cups-web/releases/download/cups-driver/epson-inkjet-printer-escpr2_1.2.39-1_arm64.deb"
 ESCPR2_DEB_ARMHF_URL="https://github.com/hanxi/cups-web/releases/download/cups-driver/epson-inkjet-printer-escpr2_1.2.39_armhf.deb"
 # deb 会被 dpkg -i 安装、tarball 会被 gcc 编译后以 root 运行，而下载经过第三方
-# GitHub 反代，所以三个文件都必须按 SHA256 校验。
+# GitHub 反代，所以四个文件都必须按 SHA256 校验。
 ESCPR2_MIRROR_SHA256="10fc8cb34935209f4eca54d5324035420e60bdc7a9678970ec76c0548cfe282f"
 ESCPR2_DEB_AMD64_SHA256="7eeeac90ed94ab86b90b841bfe6b399310492cf853d9cfb80be4aa773d5ae5f1"
+ESCPR2_DEB_ARM64_SHA256="44c6a7621372227cde5f037958643b913a3a18c4d4a0cba2f3b9536736e966a2"
 ESCPR2_DEB_ARMHF_SHA256="00df6dfd3d320670413785d6c31a2d74a9efd1fbc5495dcdfacab21d25cdff7d"
 
 # ── GitHub 下载：镜像优先 + 上游兜底 + 强制 SHA256 ──────────────────────
@@ -77,21 +74,21 @@ _cleanup() {
 }
 trap _cleanup EXIT
 
-BUILD_DIR="$(mktemp -d /tmp/escpr2-build.XXXXXX)"
+BUILD_DIR="$(mktemp -d "${TMPDIR:-/tmp}/escpr2-build.XXXXXX")"
 
 cd "${BUILD_DIR}"
 
 # ────────────────────────────────────────────────────────────────────
-# 架构判断 → amd64/armhf 直接 dpkg 安装预编译 .deb，其他架构源码编译
-# ────────────────────────────────────────────────────────────────────
-# amd64/armhf 是发布镜像最常见的两类目标，直接装 .deb 可以省掉容器里
-# autoreconf/gcc 的 5~10 分钟编译时间。arm64（树莓派 4/5、Apple Silicon
-# 等）暂时没有预编译包，回退到源码编译。
+# 以 Debian 包架构选择预编译包。
 ARCH="$(dpkg --print-architecture)"
 case "${ARCH}" in
     amd64)
         ESCPR2_DEB_URL="${ESCPR2_DEB_AMD64_URL}"
         ESCPR2_DEB_SHA256="${ESCPR2_DEB_AMD64_SHA256}"
+        ;;
+    arm64)
+        ESCPR2_DEB_URL="${ESCPR2_DEB_ARM64_URL}"
+        ESCPR2_DEB_SHA256="${ESCPR2_DEB_ARM64_SHA256}"
         ;;
     armhf)
         ESCPR2_DEB_URL="${ESCPR2_DEB_ARMHF_URL}"
@@ -109,17 +106,8 @@ if [ -n "${ESCPR2_DEB_URL}" ]; then
     echo "[escpr2] downloading from mirror ${ESCPR2_DEB_URL}"
     github_download "${ESCPR2_DEB_URL}" "${ESCPR2_DEB_FILE}" "${ESCPR2_DEB_SHA256}"
 
-    # ── 把 .deb 原件交给 driver-install 归档（包级持久化）────────────────
-    # 这个 deb 的 **298 个文件全部**装在 /opt/epson-inkjet-printer-escpr2/ 下，
-    # postinst 只在 /usr/share/ppd/ 建一个指向它的目录符号链接。文件级快照因此
-    # 一个文件都收不到（/opt 不在白名单、符号链接又不是 -type f）→ 老版本
-    # driver-install 会误判"什么都没装"直接 exit 1，而文件其实已经进了容器。
-    # 归档 .deb 是这个驱动能被持久化的**唯一**途径。
-    # 故意用 `|| true`：归档失败绝不影响安装成败判定与退出码语义（0/3/其他）。
-    if [ -n "${DRIVER_PKG_DIR:-}" ]; then
-        cp -a "${ESCPR2_DEB_FILE}" "${DRIVER_PKG_DIR}/" 2>/dev/null || true
-    fi
-
+    # 厂商包与自编译包的 Debian 修订号不同，以已校验的 deb 为准。
+    deb_version="$(dpkg-deb -f "${ESCPR2_DEB_FILE}" Version)"
     # dpkg -i 报依赖问题时用 apt-get -f install 兜底。
     # 先刷新索引；构建期可能为省体积清理了 /var/lib/apt/lists。
     if ! dpkg -i "${ESCPR2_DEB_FILE}"; then
@@ -128,8 +116,22 @@ if [ -n "${ESCPR2_DEB_URL}" ]; then
         apt-get install -y -f --no-install-recommends
     fi
 
-    echo "[escpr2] installed version ${ESCPR2_VERSION} (${ARCH} prebuilt deb)"
-# 只在镜像构建期清理索引以减小镜像体积。
+    # apt 修复依赖时可能移除新包或保留旧版，确认安装结果后再归档。
+    installed="$(dpkg-query -W -f='${db:Status-Status} ${Architecture} ${Version}' epson-inkjet-printer-escpr2 2>/dev/null || true)"
+    if [ "${installed}" != "installed ${ARCH} ${deb_version}" ]; then
+        echo "[escpr2] expected installed ${ARCH} ${deb_version}, got ${installed:-missing}" >&2
+        exit 1
+    fi
+
+    # ── 把 .deb 原件交给 driver-install 归档（包级持久化）────────────────
+    # 各架构统一归档原包。部分厂商包安装到 /opt，文件级快照无法完整恢复。
+    # 故意用 `|| true`：归档失败绝不影响安装成败判定与退出码语义（0/3/其他）。
+    if [ -n "${DRIVER_PKG_DIR:-}" ]; then
+        cp -a "${ESCPR2_DEB_FILE}" "${DRIVER_PKG_DIR}/" 2>/dev/null || true
+    fi
+
+    echo "[escpr2] installed version ${deb_version} (${ARCH} prebuilt deb)"
+    # 只在镜像构建期清理索引以减小镜像体积。
     # ⚠️ 在运行中的容器里清空 /var/lib/apt/lists 会让**后续安装的其他驱动**因为
     # 没有包索引而 apt-get install 失败（"连续装两个驱动"直接翻车）。
     if [ "${CUPS_DRIVER_RUNTIME:-0}" != "1" ]; then
@@ -139,7 +141,7 @@ if [ -n "${ESCPR2_DEB_URL}" ]; then
 fi
 
 # ────────────────────────────────────────────────────────────────────
-# 源码编译路径（arm64 等无预编译包的架构）
+# 源码编译路径（无预编译包的架构）
 # ────────────────────────────────────────────────────────────────────
 
 # ── CUPS runtime mode: temporarily manage compiler dependencies if needed. ──

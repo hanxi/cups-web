@@ -248,6 +248,7 @@
     "packages": "packages)",
     "this_snapshot_was_created_by_an_older_version_and_restores": "This snapshot was created by an older version and restores files from a manifest only. Vendor files in /opt or /usr/bin may be missing after a restart. Uninstall and reinstall the driver to enable package restoration.",
     "old_snapshot_reinstall_recommended": "Old snapshot: reinstall recommended",
+    "epson_arm64_hint": "The China-market package only supports amd64. On ARM64, check your model and use the built-in ESC/P-R driver (L805, L455) or install ESC/P-R 2 (L14150, L8050).",
     "unsupported_on_the_current_architecture": "Unsupported on the current architecture ({p0})",
     "install": "Install",
     "this_image_does_not_include_the_driver_s_installation_script": "This deployment does not include the driver's installation script",

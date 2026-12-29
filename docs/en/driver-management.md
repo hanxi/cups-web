@@ -16,6 +16,12 @@ docker compose exec cups driver-list --installed
 
 Check that no queue needs the driver before running `docker compose exec cups driver-remove canon-ufr2`.
 
+### Epson inkjet printers on ARM64
+
+The Epson China package (`epson-cn`) is available only on amd64. In AIO and split deployments, look for your model in the built-in ESC/P-R list first. It includes the L805 and L455. For the L14150 or L8050, install **Epson ESC/P-R 2** (`escpr2`) under **Administration → Drivers**, then select the matching model when adding the queue.
+
+On amd64, arm64 and armhf, the installer verifies the SHA256 checksum of the prebuilt Debian package and archives it for restoration. No local compilation is needed.
+
 ## Persistence
 
 The default deployment mounts `.drivers` at `/opt/cups-drivers/data`. Keep this directory and `.etc` when recreating containers. On startup, `restore-drivers` restores each driver in order.

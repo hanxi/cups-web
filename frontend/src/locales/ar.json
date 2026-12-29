@@ -248,6 +248,7 @@
     "packages": "حزم)",
     "this_snapshot_was_created_by_an_older_version_and_restores": "أُنشئت هذه اللقطة بإصدار أقدم وتستعيد الملفات من قائمة البيان فقط. قد تكون ملفات المورّد في /opt أو /usr/bin مفقودة بعد إعادة التشغيل. أزل تثبيت برنامج التشغيل وأعد تثبيته لتفعيل استعادة الحزم.",
     "old_snapshot_reinstall_recommended": "لقطة قديمة: يُنصح بإعادة التثبيت",
+    "epson_arm64_hint": "حزمة السوق الصينية تدعم amd64 فقط. على ARM64، اختر حسب الطراز برنامج ESC/P-R المدمج (L805 وL455) أو ثبّت ESC/P-R 2 (L14150 وL8050).",
     "unsupported_on_the_current_architecture": "غير مدعوم على المعمارية الحالية ({p0})",
     "install": "تثبيت",
     "this_image_does_not_include_the_driver_s_installation_script": "هذا النشر لا يتضمن نص تثبيت برنامج التشغيل",

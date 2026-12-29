@@ -248,6 +248,7 @@
     "packages": "个包）",
     "this_snapshot_was_created_by_an_older_version_and_restores": "这是旧版本安装的快照，只按文件清单恢复。厂商 deb 装在 /opt、/usr/bin 等位置的产物可能没被记录，容器重启后驱动可能残缺。卸载后重新安装一次即可升级为包级恢复。",
     "old_snapshot_reinstall_recommended": "旧快照，建议重装",
+    "epson_arm64_hint": "国行驱动包仅支持 amd64。ARM64 用户可按型号选择内置的 ESC/P-R（如 L805、L455），或安装 ESC/P-R 2（如 L14150、L8050）。",
     "unsupported_on_the_current_architecture": "当前架构 {p0} 不支持",
     "install": "安装",
     "this_image_does_not_include_the_driver_s_installation_script": "当前部署缺少该驱动的安装脚本",

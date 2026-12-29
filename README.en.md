@@ -43,6 +43,8 @@ docker compose up -d
 
 The default AIO container runs Web, CUPS and CUPS Agent with [driver management](docs/en/driver-management.md), scanning and [Windows shared printers](docs/en/windows-shared-printer.md). Stable tags `latest` and `latest-aio` refer to the same image. See [Quick Start](docs/en/quick-start.md) for split deployments and upgrades.
 
+On ARM64, use the built-in Epson ESC/P-R driver or install the [prebuilt ESC/P-R 2 package](docs/en/driver-management.md) for your model.
+
 Users with non-guest accounts can create personal API keys under **Administration → API keys**. Administrators can also manage system settings, fonts and drivers where supported.
 
 1. Open [CUPS administration](http://localhost:631/admin). Sign in as `print` with your chosen password, then add and share a printer.
