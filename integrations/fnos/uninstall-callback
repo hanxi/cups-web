@@ -1,0 +1,25 @@
+#!/bin/bash
+# Uninstall cleanup: honor the wizard/uninstall choice.
+#   keep   - preserve data (default and fallback); a reinstall restores it
+#   delete - remove only the contents of the package-owned directories
+# Only the exact value "delete" triggers removal; a missing or unexpected
+# value always keeps data. The service is stopped by uninstall_init first,
+# so its private mount namespace is gone and no bind mounts remain under
+# these paths. Keep the directories themselves; never touch anything else.
+set -u
+
+case "${wizard_uninstall_data:-keep}" in
+  delete)
+    for dir in "${TRIM_PKGVAR:-}" "${TRIM_PKGETC:-}" "${TRIM_PKGHOME:-}"; do
+      # Guard: non-empty absolute path that exists.
+      case "$dir" in
+        /?*)
+          if [ -d "$dir" ]; then
+            find "$dir" -mindepth 1 -delete 2>/dev/null
+          fi
+          ;;
+      esac
+    done
+    ;;
+esac
+exit 0

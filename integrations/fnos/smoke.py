@@ -69,6 +69,48 @@ def check_upgrade_hook(fpk, work, variant, runtime):
     assert saved.read_text() == "existing application data\n"
 
 
+def check_uninstall_hook(fpk, work):
+    area = work / "uninstall"
+    hook = area / "cmd" / "uninstall_callback"
+    hook.parent.mkdir(parents=True)
+    hook.write_bytes(fpk.extractfile("cmd/uninstall_callback").read())
+    hook.chmod(0o755)
+    var = area / "var"
+    env = {"PATH": os.defpath, "TRIM_PKGVAR": str(var)}
+
+    def seed():
+        (var / "database").mkdir(parents=True, exist_ok=True)
+        (var / "database/cups-web.db").write_text("data\n")
+        (var / "cups").mkdir(parents=True, exist_ok=True)
+        (var / "cups/.initialized").write_text("")
+
+    def run(values):
+        return subprocess.run([hook], cwd=hook.parent, env={**env, **values},
+                              capture_output=True, text=True, timeout=10)
+
+    # Missing, keep, and unexpected values must all preserve data.
+    for values in ({}, {"wizard_uninstall_data": "keep"}, {"wizard_uninstall_data": "DELETE"},
+                   {"wizard_uninstall_data": "true"}, {"wizard_uninstall_data": ""}):
+        seed()
+        result = run(values)
+        assert result.returncode == 0, result.stderr
+        assert (var / "database/cups-web.db").is_file() and (var / "cups/.initialized").is_file(), values
+    # Only the exact value "delete" clears the contents, keeping the directory.
+    result = run({"wizard_uninstall_data": "delete"})
+    assert result.returncode == 0, result.stderr
+    assert var.is_dir() and not any(var.iterdir())
+    # A missing or relative TRIM_PKGVAR must never trigger removal.
+    result = subprocess.run([hook], cwd=hook.parent,
+                            env={"PATH": os.defpath, "wizard_uninstall_data": "delete"},
+                            capture_output=True, text=True, timeout=10)
+    assert result.returncode == 0
+    seed()
+    result = subprocess.run([hook], cwd=hook.parent,
+                            env={"PATH": os.defpath, "TRIM_PKGVAR": "var", "wizard_uninstall_data": "delete"},
+                            capture_output=True, text=True, timeout=10)
+    assert result.returncode == 0 and (var / "database/cups-web.db").is_file()
+
+
 def check(path, variant, arch, version, check_upgrade=False):
     with tarfile.open(path) as fpk:
         fields = {key.strip(): value.strip() for key, value in (
@@ -100,12 +142,17 @@ def check(path, variant, arch, version, check_upgrade=False):
             assert set(items) == {"wizard_port", "wizard_share"}
             assert items["wizard_share"]["initValue"] == "false"
             assert not fields.get("desktop_applaunchname")
+        uninstall = json.load(fpk.extractfile("wizard/uninstall"))
+        uitems = {item["field"]: item for step in uninstall for item in step["items"] if "field" in item}
+        assert uitems["wizard_uninstall_data"]["initValue"] == "keep"
+        assert {option["value"] for option in uitems["wizard_uninstall_data"]["options"]} == {"keep", "delete"}
         with tempfile.TemporaryDirectory(prefix="fnos-smoke-") as work:
             work = Path(work)
             config = json.load(fpk.extractfile("wizard/config"))
             defaults = {item["field"]: item["initValue"] for step in config for item in step["items"]
                         if "initValue" in item}
             check_config_hook(fpk, work, variant, defaults)
+            check_uninstall_hook(fpk, work)
             runtime = work / "runtime.tar.gz"
             cups_files = {"usb-access.py", "cups-files.conf", "cupsd.conf", "cups-sharing.conf"}
             with tarfile.open(fileobj=fpk.extractfile("app.tgz"), mode="r|gz") as app:

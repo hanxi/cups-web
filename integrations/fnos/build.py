@@ -57,6 +57,19 @@ def wizard(variant, install):
     return [{"stepTitle": "CUPS" if variant == "cups" else "CUPS Web", "items": items}]
 
 
+def uninstall_wizard():
+    data = field("radio", "uninstall_data", "应用数据 / Application data", "keep")
+    data["options"] = [
+        {"label": "保留数据，重新安装后可恢复 / Keep data (restored on reinstall)", "value": "keep"},
+        {"label": "删除数据，不可恢复 / Delete data (cannot be recovered)", "value": "delete"},
+    ]
+    return [{"stepTitle": "卸载 / Uninstall", "items": [
+        data,
+        {"type": "tips", "helpText": "数据保存在飞牛的应用数据目录内。选择保留时，重新安装应用会自动恢复全部内容；"
+                                     "选择删除将清空本应用的全部数据（Web 配置与数据库、上传/扫描件、CUPS 队列与驱动等），不可恢复。"},
+    ]}]
+
+
 def write_json(path, value):
     path.write_text(json.dumps(value, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
@@ -123,10 +136,11 @@ def build(args):
             path = stage / "cmd" / hook
             path.write_text(f'#!/bin/bash\nexec "$(dirname "$0")/service" {action}\n')
             path.chmod(0o755)
-        for hook in ("install_init", "uninstall_callback"):
-            path = stage / "cmd" / hook
-            path.write_text("#!/bin/bash\nexit 0\n")
-            path.chmod(0o755)
+        path = stage / "cmd" / "install_init"
+        path.write_text("#!/bin/bash\nexit 0\n")
+        path.chmod(0o755)
+        shutil.copy2(HERE / "uninstall-callback", stage / "cmd" / "uninstall_callback")
+        (stage / "cmd" / "uninstall_callback").chmod(0o755)
         # Compress only once in a standalone member, so fnOS can stream extraction
         # and the release asset stays small even with a large executable tree.
         with args.runtime.open("rb") as src, gzip.open(app / "runtime.tar", "wb", compresslevel=2) as dst:
@@ -153,6 +167,7 @@ def build(args):
             }}})
         write_json(stage / "wizard/install", wizard(args.variant, True))
         write_json(stage / "wizard/config", wizard(args.variant, False))
+        write_json(stage / "wizard/uninstall", uninstall_wizard())
         for size, icon in [(64, "ICON.PNG"), (256, "ICON_256.PNG")]:
             subprocess.run(["convert", HERE.parents[1] / "website/logo.png", "-resize",
                             f"{size}x{size}", "-background", "none", "-gravity", "center",
