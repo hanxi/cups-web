@@ -23,3 +23,12 @@ fetchAuthConfig().then(config => {
   app.use(ui)
   app.mount('#app')
 })
+
+// PWA 静态壳缓存：仅安全上下文注册，/api/* 由 sw.js 严格走网络不缓存。
+if (typeof window !== 'undefined' && window.isSecureContext && 'serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('/sw.js').catch(() => {
+      // 离线壳属于增强体验，注册失败不阻塞主界面
+    })
+  })
+}

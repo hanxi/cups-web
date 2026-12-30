@@ -180,6 +180,13 @@
           @click="composeAndPreview"
         >{{ t('ui.merge_preview_2') }}</UButton>
 
+        <!-- 拍照扫描：懒加载整个扫描模块，未进入该模式不下载 -->
+        <ScanWorkspace
+          v-if="printMode === 'camera_scan'"
+          :active="printMode === 'camera_scan'"
+          @pdf="onScanPdf"
+        />
+
         <!-- 文字速印(issue #70):粘贴文字直接打,不必先建 .txt 上传 -->
         <UCard v-if="printMode === 'text'" :ui="{ body: 'p-3 sm:p-4' }">
           <div class="space-y-3">
@@ -286,7 +293,7 @@
           :driver-rematch-key="driverRematchKey"
         >
           <template #header-actions>
-            <PrintPresets v-if="printMode === 'standard'" :can-manage="canManagePresets" :snapshot="currentPrintSettings"
+            <PrintPresets v-if="printMode === 'standard' || printMode === 'camera_scan'" :can-manage="canManagePresets" :snapshot="currentPrintSettings"
               :can-set-default="session?.role === 'admin'" :default-preset="defaultPreset"
               @apply="applyPrintSettings" @reset="resetPrintSettings" @refresh-default="loadDefaultPreset"
               @update-default="updateDefaultPreset" @logout="emit('logout')" />
@@ -434,6 +441,7 @@
 import { capabilities } from '../utils/auth-config.js'
 import { useI18n } from 'vue-i18n'
 import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
+import { defineAsyncComponent } from 'vue'
 import { readPreference, writePreference } from '../locale-preference.js'
 import { apiFetch, readError } from '../utils/api'
 import { translateError } from '../utils/translate-error.js'
@@ -447,6 +455,7 @@ import FontMissingModal from '../components/print/FontMissingModal.vue'
 import { paperDimensions, printerChoiceLabel } from '../utils/printer-options'
 import PrintOptions from '../components/print/PrintOptions.vue'
 import PrintPresets from '../components/print/PrintPresets.vue'
+const ScanWorkspace = defineAsyncComponent(() => import('../components/scan/ScanWorkspace.vue'))
 import { DEFAULT_PRINT_SETTINGS, sanitizePrintSettings, snapshotPrintSettings, readLastPrintSettings, writeLastPrintSettings } from '../utils/print-settings.js'
 import PrintRecordList from '../components/print/PrintRecordList.vue'
 import PrinterStatus from '../components/print/PrinterStatus.vue'
@@ -651,7 +660,8 @@ const printModeItems = computed(() => [
   { label: t('ui.standard_printing'), value: 'standard', icon: 'i-lucide-file-text' },
   { label: t('ui.quick_text_printing'), value: 'text', icon: 'i-lucide-clipboard-type' },
   { label: t('ui.invoice_printing'), value: 'invoice', icon: 'i-lucide-receipt' },
-  { label: t('ui.identity_card_printing'), value: 'id_card', icon: 'i-lucide-id-card' }
+  { label: t('ui.identity_card_printing'), value: 'id_card', icon: 'i-lucide-id-card' },
+  { label: t('ui.camera_scan'), value: 'camera_scan', icon: 'i-lucide-scan-line' }
 ])
 // 文字速印(issue #70):用户直接粘贴一段文字就能打,省去先建 .txt 再上传的步骤。
 // 内容用 File 包装喂给现有 processFile 流程,后端已支持 fileKindText。
@@ -2271,6 +2281,12 @@ async function refreshAll() {
 }
 
 // ─── 打印模式 ─────────────────────────────────────────────
+function onScanPdf(blob, pageCount) {
+  const file = new File([blob], '拍照扫描.pdf', { type: 'application/pdf', lastModified: Date.now() })
+  processFile(file)
+  toast.add({ title: t('ui.scan_pdf_generated'), description: t('ui.scan_pages_count', { p0: pageCount }), color: 'success', icon: 'i-lucide-check-circle' })
+}
+
 function switchMode(mode) {
   if (printMode.value === mode) return
   clearFile()
@@ -2296,7 +2312,7 @@ function switchMode(mode) {
     driverOptions.value = { ...driverOptions.value, pageSize: undefined }
   } else {
     applyPrintSettings(readLastPrintSettings())
-    if (mode === 'standard' && defaultPreset.value) applyDefaultPreset()
+    if ((mode === 'standard' || mode === 'camera_scan') && defaultPreset.value) applyDefaultPreset()
   }
 }
 
@@ -2439,7 +2455,7 @@ let unmounted = false
 onMounted(async () => {
   await Promise.all([loadPrinters(), loadDefaultPreset(), loadPreprocessAvailability()])
   if (unmounted) return
-  if (printMode.value === 'standard') {
+  if (printMode.value === 'standard' || printMode.value === 'camera_scan') {
     applyPrintSettings(readLastPrintSettings())
     if (defaultPreset.value) applyDefaultPreset()
   }

@@ -4,3 +4,19 @@
 .is-windows {
   --font-sans: "Noto Sans SC", "Noto Sans CJK SC", "Microsoft YaHei", ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
 }
+
+/* 安全区工具：配合 index.html 的 viewport-fit=cover */
+.safe-top {
+  padding-top: calc(env(safe-area-inset-top, 0px) + 0.75rem);
+}
+
+.safe-bottom {
+  padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 0.75rem);
+  /* Android Chrome 135+ 用 max-inset，滚动时底部高度不反复变 */
+  padding-bottom: calc(env(safe-area-max-inset-bottom, env(safe-area-inset-bottom, 0px)) + 0.75rem);
+}
+
+.safe-x {
+  padding-left: calc(env(safe-area-inset-left, 0px) + 1rem);
+  padding-right: calc(env(safe-area-inset-right, 0px) + 1rem);
+}

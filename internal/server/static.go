@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"net/http"
 	"path"
+	"strings"
 	"time"
 )
 
@@ -33,14 +34,13 @@ func NewFrontendServer(root fs.FS) http.Handler {
 		} else {
 			p = p[1:]
 		}
+		setStaticCacheHeaders(w, p)
 		if serveDocumentAsset(w, r, root, p) {
 			return
 		}
 		// attempt to stat the file in the embedded fs
 		if _, err := fs.Stat(root, p); err == nil {
-			if p == "index.html" {
-				w.Header().Set("Cache-Control", "no-cache")
-			}
+			setStaticCacheHeaders(w, p)
 			fileServer.ServeHTTP(w, r)
 			return
 		}
@@ -71,4 +71,21 @@ func NewFrontendServer(root fs.FS) http.Handler {
 		w.Header().Set("Cache-Control", "no-cache")
 		http.ServeContent(w, r, "index.html", modTime, bytes.NewReader(data))
 	})
+}
+
+// setStaticCacheHeaders 按资源类型设置 HTTP 缓存策略：
+//   - HTML / SW / manifest 必须可及时更新，用 no-cache（协商缓存）
+//   - Vite 带内容 hash 的 /assets/* 可长期不可变缓存
+//   - 无 hash 的图标短期缓存，避免改图标后长期不更新
+//
+// 需要在 serveDocumentAsset 之前调用，因为预压缩资源会提前返回。
+func setStaticCacheHeaders(w http.ResponseWriter, p string) {
+	switch {
+	case p == "index.html" || p == "sw.js" || p == "manifest.json":
+		w.Header().Set("Cache-Control", "no-cache")
+	case strings.HasPrefix(p, "assets/"):
+		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+	case strings.HasPrefix(p, "icons/"):
+		w.Header().Set("Cache-Control", "public, max-age=604800")
+	}
 }
