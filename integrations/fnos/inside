@@ -137,7 +137,10 @@ if [[ "$variant" == aio ]]; then
     start_cups 631
 fi
 export CUPS_HOST=$6 CUPS_SOCKET_PATH=$7
-export LISTEN_ADDR=":$port" CUPS_WEB_DEPLOYMENT="fnos-$variant" SCAN_DEVICES_CACHE_TTL=0
+# Bind IPv4 only. ":$port" is a dual-stack wildcard and appears on the host
+# as [::]:port, which fnOS store review flags; the web server passes the
+# address through unchanged, so 0.0.0.0 keeps the listener IPv4-only.
+export LISTEN_ADDR="0.0.0.0:$port" CUPS_WEB_DEPLOYMENT="fnos-$variant" SCAN_DEVICES_CACHE_TTL=0
 
 # Fontconfig uses the writable application directory for custom fonts.
 mkdir -p /data/home /data/fonts

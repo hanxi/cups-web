@@ -17,7 +17,7 @@ Install the FPKs you need manually in fnOS App Center. Packages come in two form
    - Set the `admin` password and Web port (default `1181`) when installing the Web FPK. The two packages store their data separately.
 4. Upgrade with a newer FPK of the same type and architecture (AIO to AIO, Web to Web, CUPS to CUPS). Back up the app's `var` directory before uninstalling.
 
-AIO's **LAN IPP and AirPrint** option is off by default; enabling it makes CUPS listen on TCP `631`. If `631` is already used by another service, the app reports a warning and keeps local Web printing available while LAN sharing stays off. The split Web page currently has no local driver management or scanning entry; use the AIO package when you need local driver management or scanning.
+AIO's **LAN IPP and AirPrint** option is off by default; enabling it makes CUPS listen on TCP `631`. If `631` is already used by another service, the app reports a warning and keeps local Web printing available while LAN sharing stays off. The split Web page currently has no local driver management or scanning entry; use the AIO package when you need local driver management or scanning. The Web service listens on IPv4 only (`0.0.0.0:<port>`), so no IPv6 wildcard listener appears on the host.
 
 ## Manage print queues and LAN sharing
 
