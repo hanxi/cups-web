@@ -58,6 +58,15 @@ def check_upgrade_hook(fpk, work, variant, runtime):
     subprocess.run([hook], cwd=hook.parent, env=env, check=True, timeout=120)
     assert ready.is_file() and (ready.parent / "opt/fnos/service").is_file()
     assert saved.read_text() == "existing application data\n"
+    # Regression: an existing .ready marker must not keep the old rootfs on
+    # upgrade. A stale file inside the runtime must disappear after upgrading
+    # again with the same archive, while application data stays untouched.
+    stale = ready.parent / "opt/fnos/stale-marker"
+    stale.write_text("old rootfs\n")
+    subprocess.run([hook], cwd=hook.parent, env=env, check=True, timeout=120)
+    assert ready.is_file() and not stale.exists()
+    assert not (work / "runtime.old").exists()
+    assert saved.read_text() == "existing application data\n"
 
 
 def check(path, variant, arch, version, check_upgrade=False):

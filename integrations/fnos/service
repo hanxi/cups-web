@@ -328,6 +328,23 @@ case "$action" in
         fi
         rm -rf -- "$backup"
         ;;
-    upgrade) setup_runtime ;;
+    upgrade)
+        # setup_runtime returns early when $root/.ready exists, so a plain
+        # upgrade would keep the old rootfs and never pick up fixes shipped
+        # in inside/runtime.tar. Invalidate the marker and swap the rootfs,
+        # rolling back to the previous one if extraction fails. The service
+        # is already stopped by upgrade_init, so no bind mounts remain.
+        rm -f -- "$root/.ready"
+        rm -rf -- "$root.old"
+        if [[ -d "$root" ]]; then mv -f -- "$root" "$root.old"; fi
+        if setup_runtime; then
+            rm -rf -- "$root.old"
+        else
+            rm -rf -- "$root"
+            if [[ -d "$root.old" ]]; then mv -f -- "$root.old" "$root"; fi
+            message 'Failed to refresh the bundled runtime; previous runtime restored.'
+            exit 1
+        fi
+        ;;
     *) exit 1 ;;
 esac

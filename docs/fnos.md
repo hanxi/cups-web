@@ -15,7 +15,7 @@
    - 已有 CUPS：只需安装 Web FPK，填写已有服务的 TCP 地址或 NAS 上的 Unix Socket 绝对路径。选择 Socket 时，Web 应用用户需要有访问权限。
    - 需要在飞牛上运行 CUPS：先在「应用中心 → 手动安装」安装并启动 CUPS FPK，再安装 Web FPK。CUPS 默认监听 `127.0.0.1:631`，Web 的 CUPS 地址填 `localhost:631`。若 631 已被占用，可使用已有服务，或为新 CUPS 设置其他端口，并在 Web 中填写同一个端口。
    - 安装 Web FPK 时设定 `admin` 密码和 Web 端口（默认 `1181`）。两包分别保留各自的数据。
-4. 升级时安装相同类型和架构的新 FPK（AIO 对 AIO、Web 对 Web、CUPS 对 CUPS）。卸载前备份应用的 `var` 目录。
+4. 升级时安装相同类型和架构的新 FPK（AIO 对 AIO、Web 对 Web、CUPS 对 CUPS）。升级会重新解包内置运行环境（失败时自动回滚到旧环境），数据目录不受影响。卸载前备份应用的 `var` 目录。
 
 AIO 的「局域网 IPP 和 AirPrint」默认关闭；开启后 CUPS 监听 TCP `631`。若 `631` 已被其他服务占用，应用会给出提示并保留本机 Web 打印，局域网共享保持关闭。拆分版本的 Web 页面目前没有本机驱动管理和扫描入口；需要本机驱动管理或扫描时请使用 AIO 包。Web 服务仅监听 IPv4（`0.0.0.0:<端口>`），不会在宿主上产生 IPv6 通配监听。
 
@@ -60,7 +60,7 @@ done
 
 AIO 包基于 `aio-runtime`，同时包含纯 Go 文档处理的 Web 服务、CUPS 打印栈、内置 PPD 驱动、扫描工具和 SMB 后端，不包含 LibreOffice、Java 或 OFD JAR。Web FPK 使用纯 Go 文档处理，不包含 CUPS、LibreOffice、Java、OFD JAR 或 Ghostscript。CUPS FPK 保留部分打印过滤器所需的 Ghostscript。
 
-`smoke.py` 检查运行归档和生命周期脚本，并直接执行包内配置校验钩子，覆盖默认端口、无效端口、AIO 的共享开关校验和 Web 的 Unix Socket 配置。发布工作流还以 root 权限运行 `--check-upgrade`，先用损坏归档验证升级失败且不会留下就绪标记，再用实际打包的归档重试，核对 Web 数据库或 CUPS 队列配置路径下的测试数据得到保留。本地可在与 FPK 相同架构的 Linux 上用 `sudo` 和同一参数执行此项检查。
+`smoke.py` 检查运行归档和生命周期脚本，并直接执行包内配置校验钩子，覆盖默认端口、无效端口、AIO 的共享开关校验和 Web 的 Unix Socket 配置。发布工作流还以 root 权限运行 `--check-upgrade`，先用损坏归档验证升级失败且不会留下就绪标记，再用实际打包的归档重试，核对 Web 数据库或 CUPS 队列配置路径下的测试数据得到保留，并验证已存在的就绪标记不会让升级沿用旧运行环境。本地可在与 FPK 相同架构的 Linux 上用 `sudo` 和同一参数执行此项检查。
 
 真机验收适用于两种架构的 fnOS 1.2.1200 或更高版本，覆盖离线安装、AIO 与拆分包的启停和升级、Web 提交打印、USB 打印机、局域网 IPP、AirPrint、A4 纸型以及 AIO 扫描。
 
