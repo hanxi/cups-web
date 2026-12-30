@@ -43,6 +43,9 @@ cd "${BUILD_DIR}"
 echo "[cups] downloading ${CUPS_TARBALL_URL}"
 github_download "${CUPS_TARBALL_URL}" cups.tar.gz "${CUPS_TARBALL_SHA256}"
 tar xzf cups.tar.gz --strip-components=1
+# Zero-context patch: fail closed if an upgrade changes the USB backend.
+echo "6e46088122c1a832d6361d9feb15d26dacb55ca149fcc0679437e44e5be28944  backend/usb-libusb.c" | sha256sum -c -
+patch --batch --fuzz=0 -p1 < "$(dirname "${_GH_LIB}")/patches/usb-port.patch"
 
 MULTIARCH="$(dpkg-architecture -qDEB_HOST_MULTIARCH)"
 echo "[cups] building for multiarch triplet: ${MULTIARCH}"

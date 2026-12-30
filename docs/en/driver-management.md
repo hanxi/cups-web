@@ -4,6 +4,16 @@ In AIO and split deployments, manage drivers in the Web admin interface or the C
 
 In AIO and split deployments, administrators can use **Administration → Drivers → Add Windows shared printer** to test SMB access, select a driver and add a queue. See the [Windows printer tutorial](windows-shared-printer.md).
 
+## USB port binding
+
+With the patched USB backend in this project's AIO or split CUPS image, connect all printers together and scan under **Administration → Drivers**. External CUPS servers need equivalent backend support. The option is hidden when port information is unavailable.
+
+- A single printer defaults to a regular USB queue. Select **Bind to USB port** before adding it to use a fixed socket.
+- When multiple printers share the same original USB URI, the web interface requires port binding. This also applies when a port queue already exists for that URI and only one printer is online. Name queues by socket and test each separately.
+- Existing queues are not migrated and may send jobs to the wrong printer. Resolve pending jobs, record driver settings, delete the unbound queue in CUPS, then rescan and add each port.
+
+For example, `usb://TSC/TTP-244?serial=000001&port=1-2.1` identifies socket 1 on the hub attached to port 2 of bus 1. Both port and device URI must match. Jobs wait when the target is offline. Swapping identical printers keeps jobs tied to the socket. If bus numbering, hub wiring or the device URI changes after reboot or reconnection, check the ports and recreate affected queues as needed. Binding affects printing only. Scanner selection stays unchanged.
+
 ## Install and remove
 
 List available drivers and replace `canon-ufr2` with the matching name. After installation, add a queue in CUPS and print a test page.

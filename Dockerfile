@@ -154,6 +154,7 @@ ARG GITHUB_PROXY=""
 ENV GITHUB_PROXY=${GITHUB_PROXY}
 # 公共下载库：install-cups.sh 用 BASH_SOURCE 定位并 source 它（镜像优先 + 强制 SHA256）。
 COPY scripts/driver/github-download.sh /tmp/github-download.sh
+COPY scripts/build/patches/usb-port.patch /tmp/patches/usb-port.patch
 COPY scripts/build/install-cups.sh /tmp/install-cups.sh
 RUN chmod +x /tmp/install-cups.sh && bash /tmp/install-cups.sh
 # 将源码编译出的 CUPS 二进制打包成 tar，运行时阶段解包覆盖 apt 版。

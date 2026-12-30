@@ -43,6 +43,8 @@ docker compose up -d
 
 The default AIO container runs Web, CUPS and CUPS Agent with [driver management](docs/en/driver-management.md), scanning and [Windows shared printers](docs/en/windows-shared-printer.md). Stable tags `latest` and `latest-aio` refer to the same image. See [Quick Start](docs/en/quick-start.md) for split deployments and upgrades.
 
+For USB printers with identical models and serial numbers, [bind each queue to a USB port](docs/en/driver-management.md#usb-port-binding).
+
 On ARM64, use the built-in Epson ESC/P-R driver or install the [prebuilt ESC/P-R 2 package](docs/en/driver-management.md) for your model.
 
 On amd64 and arm64, the [Lenovo M7650DNF package](docs/en/driver-management.md#lenovo-m7650dnf) includes both printing and network scanning.

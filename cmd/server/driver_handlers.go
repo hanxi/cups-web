@@ -488,6 +488,7 @@ func adminDetectPrintersHandler(w http.ResponseWriter, r *http.Request) {
 
 	// 队列快照：一次 lpstat -v 拿到所有已有队列的 device-uri 映射。
 	queues, _ := listExistingQueues(ctx)
+	configureUSBPorts(printers, queues)
 
 	for i := range printers {
 		p := &printers[i]

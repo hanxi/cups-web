@@ -42,7 +42,17 @@
             </template>
             <template #printer-cell="{ row }">
               <div>{{ printerLabel(row.original) }}</div>
-              <div class="text-xs text-muted truncate max-w-xs">{{ row.original.deviceUri }}</div>
+              <div class="text-xs text-muted truncate max-w-xs">{{ selectedURI(row.original) }}</div>
+              <template v-if="row.original.usbPort">
+                <UCheckbox
+                  v-model="row.original.bindPort"
+                  :label="t('ui.bind_usb_port', { port: row.original.usbPort })"
+                  :disabled="row.original.usbPortRequired || !!row.original.existingQueue || busy"
+                />
+                <div v-if="row.original.legacyUsbQueue" class="text-xs text-warning whitespace-normal max-w-xs">
+                  {{ t('ui.unbound_usb_queue', { queue: row.original.legacyUsbQueue }) }}
+                </div>
+              </template>
             </template>
             <template #driverStatus-cell="{ row }">
               <div class="flex items-center gap-1 flex-wrap">
@@ -69,6 +79,9 @@
               <UTooltip v-if="row.original.existingQueue" :text="t('ui.to_reconfigure_first_delete_this_queue_in_cups')">
                 <UButton size="sm" icon="i-lucide-check" color="neutral" variant="outline" disabled> {{ t('ui.added_2') }} </UButton>
               </UTooltip>
+              <span v-else-if="row.original.usbPortRequired && !row.original.usbPortUri" class="text-xs text-warning">
+                {{ t('ui.usb_port_missing') }}
+              </span>
               <!-- 推荐的驱动在当前架构上不可用 -->
               <UTooltip
                 v-else-if="!bundledOnly && row.original.driverMatch && !row.original.hasDriver && !archSupported(row.original.driverMatch.arch)"
@@ -81,7 +94,7 @@
                 v-else-if="!bundledOnly && row.original.driverMatch && !row.original.hasDriver"
                 size="sm"
                 icon="i-lucide-download"
-                :loading="settingUp === row.original.deviceUri"
+                :loading="settingUp === selectedURI(row.original)"
                 :disabled="busy"
                 @click="openPPDModal(row.original)"
               > {{ t('ui.install_and_add') }} </UButton>
@@ -91,7 +104,7 @@
                 size="sm"
                 variant="outline"
                 icon="i-lucide-search"
-                :loading="settingUp === row.original.deviceUri"
+                :loading="settingUp === selectedURI(row.original)"
                 :disabled="busy"
                 @click="openPPDModal(row.original)"
               > {{ t('ui.select_driver_manually') }} </UButton>
@@ -101,7 +114,7 @@
                 size="sm"
                 variant="outline"
                 icon="i-lucide-plus"
-                :loading="settingUp === row.original.deviceUri"
+                :loading="settingUp === selectedURI(row.original)"
                 :disabled="busy"
                 @click="openPPDModal(row.original)"
               > {{ t('ui.add_printer') }} </UButton>
@@ -662,7 +675,10 @@ async function detectPrinters() {
       toast.add({ title: t('ui.scan_failed'), description: msg, color: 'error', icon: 'i-lucide-x-circle' })
       return
     }
-    detected.value = (await resp.json()) || []
+    detected.value = ((await resp.json()) || []).map(printer => ({
+      ...printer,
+      bindPort: !!printer.usbPortRequired && !!printer.usbPortUri
+    }))
   } catch (e) {
     toast.add({ title: t('ui.scan_failed'), description: String(e), color: 'error', icon: 'i-lucide-x-circle' })
   } finally {
@@ -722,7 +738,12 @@ const ppdRadioItems = computed(() =>
   }))
 )
 
-async function openPPDModal(printer) {
+function selectedURI(printer) {
+  return printer.bindPort ? printer.usbPortUri : printer.deviceUri
+}
+
+async function openPPDModal(row) {
+  const printer = { ...row, deviceUri: selectedURI(row) }
   ppdModalPrinter.value = printer
   ppdModalData.value = null
   ppdModalCandidates.value = []

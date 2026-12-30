@@ -1,0 +1,41 @@
+--- a/backend/usb-libusb.c
++++ b/backend/usb-libusb.c
+@@ -815,0 +816,19 @@
++/* The USB address changes on reconnect. Use the bus and physical hub
++ * path instead. Never relax a port-qualified request to a serial match. */
++static void
++usb_port_suffix(libusb_device *device, char suffix[64])
++{
++  uint8_t ports[7];
++  int depth = libusb_get_port_numbers(device, ports, sizeof(ports));
++  int i, used;
++
++  suffix[0] = 0;
++  if (depth <= 0)
++    return;
++
++  used = snprintf(suffix, 64, "&port=%u", (unsigned)libusb_get_bus_number(device));
++  for (i = 0; i < depth; i ++)
++    used += snprintf(suffix + used, 64 - used, "%c%u", i ? '.' : '-', (unsigned)ports[i]);
++}
++
++
+@@ -848,0 +868 @@
++  const char *requested_port = data ? strstr((const char *)data, "&port=") : NULL;
+@@ -872,0 +893,2 @@
++      char suffix[64];
++
+@@ -873,0 +896,3 @@
++      usb_port_suffix(device, suffix);
++      if (requested_port && strcmp(requested_port, suffix))
++        continue;
+@@ -976,0 +1002,5 @@
++              /* Keep the original URI for legacy print requests only. */
++              if ((!data || requested_port) && suffix[0] &&
++                  strlen(device_uri) + strlen(suffix) < sizeof(device_uri))
++                strlcat(device_uri, suffix, sizeof(device_uri));
++
+@@ -1748,0 +1779,3 @@
++
++  if (strstr((const char *)data, "&port=") || strstr((const char *)data, "?port="))
++    return (0);

@@ -56,12 +56,16 @@ type CustomDebPackage struct {
 
 // DetectedPrinter represents a printer discovered via lpinfo.
 type DetectedPrinter struct {
-	DeviceURI    string      `json:"deviceUri"`
-	Manufacturer string      `json:"manufacturer"`
-	Model        string      `json:"model"`
-	Connection   string      `json:"connection"` // "usb", "network", "direct"
-	DriverMatch  *DriverMeta `json:"driverMatch"`
-	HasDriver    bool        `json:"hasDriver"` // CUPS already has a matching PPD
+	USBPort         string      `json:"usbPort,omitempty"`
+	USBPortURI      string      `json:"usbPortUri,omitempty"`
+	USBPortRequired bool        `json:"usbPortRequired,omitempty"`
+	LegacyUSBQueue  string      `json:"legacyUsbQueue,omitempty"`
+	DeviceURI       string      `json:"deviceUri"`
+	Manufacturer    string      `json:"manufacturer"`
+	Model           string      `json:"model"`
+	Connection      string      `json:"connection"` // "usb", "network", "direct"
+	DriverMatch     *DriverMeta `json:"driverMatch"`
+	HasDriver       bool        `json:"hasDriver"` // CUPS already has a matching PPD
 
 	// 以下为 PPD 候选匹配引擎新增字段（全部 omitempty，保持向后兼容）。
 
