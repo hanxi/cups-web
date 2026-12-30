@@ -14,8 +14,7 @@
 # 卸载钩子 remove-escpr.sh 会把 apt 包装回来。
 #
 # ── 许可 ────────────────────────────────────────────────────────────────
-# 二进制与 PPD 是 GPL-2.0，对应源码随发布包分发（sources/ 下的
-# epson-inkjet-printer-escpr_1.8.10.orig.tar.gz），满足 GPLv2 §3(a)。
+# 二进制与 PPD 使用 GPL-2.0，源码包 epson-inkjet-printer-escpr_1.8.10.orig.tar.gz 与驱动包一同发布在 cups-driver。
 #
 # ── 版本门槛 ────────────────────────────────────────────────────────────
 # 1.8.10 由 Debian sid 链接 glibc 2.41 构建，硬性要求 glibc >= 2.38。
@@ -30,7 +29,7 @@ set -eo pipefail
 # ────────────────────────────────────────────────────────────────────
 ESCPR_VERSION="1.8.10"
 # 三架构分包各约 4.8 MB（622 个 .ppd.gz + filter + lib），不必拉整个整合包。
-ESCPR_MIRROR_BASE="https://github.com/look0613415/Epson-ESC-P-R-amd64-arm64-armhf/releases/download/v1.4.5"
+ESCPR_MIRROR_BASE="https://github.com/hanxi/cups-web/releases/download/cups-driver"
 ESCPR_TGZ_AMD64_URL="${ESCPR_MIRROR_BASE}/escpr-1810-amd64.tar.gz"
 ESCPR_TGZ_ARM64_URL="${ESCPR_MIRROR_BASE}/escpr-1810-arm64.tar.gz"
 ESCPR_TGZ_ARMHF_URL="${ESCPR_MIRROR_BASE}/escpr-1810-armhf.tar.gz"

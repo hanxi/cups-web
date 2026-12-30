@@ -43,7 +43,7 @@ docker compose exec cups driver-list --installed
 
 - Requires **glibc ≥ 2.38** (trixie 2.41 or Ubuntu 24.04). On bookworm (2.36) or 22.04 (2.35) the script returns 3 and you keep the built-in 1.7.8.
 - The filter's RUNPATH and the wrapper's filter path are both hard-coded to the Debian package locations, so the script purges the image's `printer-driver-escpr` before taking over those files. `remove-escpr.sh` reinstalls the apt package on removal.
-- The driver is GPL-2.0 and its corresponding source ships with the release archive (`sources/epson-inkjet-printer-escpr_1.8.10.orig.tar.gz`), satisfying GPLv2 §3(a).
+- The `cups-driver` release includes the GPL-2.0 driver packages for all three architectures and their [corresponding source code](https://github.com/hanxi/cups-web/releases/download/cups-driver/epson-inkjet-printer-escpr_1.8.10.orig.tar.gz).
 
 ### Lenovo M7650DNF
 
