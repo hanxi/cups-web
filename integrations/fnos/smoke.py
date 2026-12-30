@@ -182,6 +182,11 @@ def check(path, variant, arch, version, check_upgrade=False):
                 else:
                     assert not cups_files & found
             validate_runtime(runtime, variant, arch)
+            if variant in ("cups", "aio"):
+                with tarfile.open(runtime) as tar:
+                    wrapped = {m.name.removeprefix("./"): m for m in tar}
+                    assert "usr/lib/cups/driver/driverless.real" in wrapped
+                    assert tar.extractfile(wrapped["usr/lib/cups/driver/driverless"]).read().startswith(b"#!/bin/bash")
             if check_upgrade:
                 check_upgrade_hook(fpk, work, variant, runtime)
 
