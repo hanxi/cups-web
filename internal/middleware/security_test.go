@@ -146,3 +146,19 @@ func TestCrossOriginDenyIsJSON(t *testing.T) {
 		t.Fatalf("响应体缺少可诊断的 code 字段: %s", body)
 	}
 }
+
+// TestAPINoStore 会话、CSRF 与任务状态都不允许被 HTTP 缓存或 Service Worker 缓存。
+func TestAPINoStore(t *testing.T) {
+	h := SecurityHeaders(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	for _, tc := range []struct{ path, want string }{
+		{"/api/session", "no-store"},
+		{"/api/admin/settings", "no-store"},
+		{"/assets/app.js", ""},
+	} {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, tc.path, nil))
+		if got := w.Header().Get("Cache-Control"); got != tc.want {
+			t.Errorf("%s: Cache-Control = %q, want %q", tc.path, got, tc.want)
+		}
+	}
+}

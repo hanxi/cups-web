@@ -1,13 +1,18 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { runInNewContext } from 'node:vm'
+import { runInNewContext as vmRunInNewContext } from 'node:vm'
 import { parse, compileScript } from '@vue/compiler-sfc'
-import { ref, computed, watch, effectScope, nextTick } from 'vue'
+import { ref, computed, watch, effectScope, nextTick, defineAsyncComponent } from 'vue'
 import { appendPhotoUploads, isPhotoFile } from '../utils/photo-upload.js'
 import { browserOfficeFormat, isOfficeFile, isOFDFile } from '../utils/file.js'
 import * as printSettings from '../utils/print-settings.js'
 import { i18n } from '../i18n.js'
+
+// 测试只跑 setup 逻辑，异步组件无需真正加载；为所有 vm 上下文统一注入 stub。
+function runInNewContext(code, context) {
+  return vmRunInNewContext(code, { defineAsyncComponent: loader => loader, ...context })
+}
 
 const printComponentStubs = {
   FileUpload: {},
