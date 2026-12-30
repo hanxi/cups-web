@@ -32,6 +32,19 @@ Epson 国行驱动包（`epson-cn`）仅支持 amd64。使用 AIO 或分体部�
 
 amd64、arm64 和 armhf 均使用预编译的 Debian 包。安装脚本校验 SHA256 后归档原包，供容器重建时恢复，无需在设备上编译。
 
+### Epson ESC/P-R 一代升级到 1.8.10：`escpr`
+
+镜像自带的 `printer-driver-escpr` 是 Debian trixie 的 1.7.8（568 个 PPD）。需要更新的机型时安装 `escpr`，换成 622 个 PPD，多出 54 个（PX-M731F、EW-M531F、WF-3920/4920/4930/5930、EP-889A 等）。
+
+```sh
+docker compose exec cups driver-install escpr
+docker compose exec cups driver-list --installed
+```
+
+- 只支持 **glibc ≥ 2.38** 的镜像（trixie 2.41、Ubuntu 24.04 可用；bookworm 2.36、22.04 2.35 返回 3），其余环境继续用自带的 1.7.8。
+- 一代 filter 的 RUNPATH 与 wrapper 的 filter 路径都写死在 Debian 包的位置上，所以脚本先 purge 镜像自带的 `printer-driver-escpr` 再原地接管这批文件；卸载时 `remove-escpr.sh` 会把 apt 包装回来。
+- 驱动为 GPL-2.0，对应源码随发布包分发（`sources/epson-inkjet-printer-escpr_1.8.10.orig.tar.gz`），满足 GPLv2 §3(a)。
+
 ### Lenovo M7650DNF
 
 在 amd64 或 arm64 上，从「管理 → 驱动」安装 **Lenovo M7650DNF**，或执行以下命令。预编译的 Debian 包包含[专用打印和扫描驱动](https://github.com/lalasou/Lenovo-M7650DNF-driver)，保留系统的 brlaser 和 SANE。

@@ -65,6 +65,9 @@ MONITORED_DIRS=(
     /usr/share/ppd
     /lib/firmware
     /usr/share/foomatic
+    # Epson ESC/P-R 一代 filter 的 RUNPATH 写死这里（Debian 打包决定），
+    # libescpr.so.1.0.0 只能装在此处才能被解析，见 install-escpr.sh。
+    /usr/lib/printer-driver-escpr
 )
 # 探测不到 multiarch 目录时不要塞一个猜的路径进去（find 会静默扫不到东西，
 # 更糟的是可能扫到另一个架构的系统库）。
@@ -94,6 +97,9 @@ ALLOWED_PREFIXES=(
     /usr/share/foomatic
     /lib/firmware
     /usr/lib/firmware
+    # 只放 libescpr.so.1.0.0 这类驱动私有库，不是通用库目录；escpr 一代 filter
+    # 的 RUNPATH 指向此处，换位置的代价见 install-escpr.sh 文件头。
+    /usr/lib/printer-driver-escpr
 )
 if [ -n "${MULTIARCH_LIBDIR}" ]; then
     ALLOWED_PREFIXES+=("${MULTIARCH_LIBDIR}")

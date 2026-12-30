@@ -45,6 +45,9 @@ ALLOWED_PREFIXES=(
     /usr/share/foomatic
     /lib/firmware
     /usr/lib/firmware
+    # Epson ESC/P-R 一代的私有库目录（见 install-escpr.sh）：manifest 里有它，
+    # 卸载时 List 必须允许删这条路径，否则库文件会残留。
+    /usr/lib/printer-driver-escpr
 )
 if [ -n "${MULTIARCH_LIBDIR}" ]; then
     ALLOWED_PREFIXES+=("${MULTIARCH_LIBDIR}")
