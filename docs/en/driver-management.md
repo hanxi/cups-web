@@ -32,6 +32,19 @@ The Epson China package (`epson-cn`) is available only on amd64. In AIO and spli
 
 On amd64, arm64 and armhf, the installer verifies the SHA256 checksum of the prebuilt Debian package and archives it for restoration. No local compilation is needed.
 
+### Upgrading the built-in ESC/P-R driver to 1.8.10: `escpr`
+
+The image ships Debian trixie's `printer-driver-escpr` 1.7.8 (568 PPDs). Install `escpr` for the 1.8.10 build with 622 PPDs, including 54 additional models (PX-M731F, EW-M531F, WF-3920/4920/4930/5930, EP-889A and others).
+
+```sh
+docker compose exec cups driver-install escpr
+docker compose exec cups driver-list --installed
+```
+
+- Requires **glibc ≥ 2.38** (trixie 2.41 or Ubuntu 24.04). On bookworm (2.36) or 22.04 (2.35) the script returns 3 and you keep the built-in 1.7.8.
+- The filter's RUNPATH and the wrapper's filter path are both hard-coded to the Debian package locations, so the script purges the image's `printer-driver-escpr` before taking over those files. `remove-escpr.sh` reinstalls the apt package on removal.
+- The driver is GPL-2.0 and its corresponding source ships with the release archive (`sources/epson-inkjet-printer-escpr_1.8.10.orig.tar.gz`), satisfying GPLv2 §3(a).
+
 ### Lenovo M7650DNF
 
 On amd64 or arm64, install **Lenovo M7650DNF** under **Administration → Drivers** or run the command below. The prebuilt Debian package includes [dedicated print and scan drivers](https://github.com/lalasou/Lenovo-M7650DNF-driver) and leaves the system brlaser and SANE drivers in place.

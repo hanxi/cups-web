@@ -47,6 +47,9 @@ ALLOWED_PREFIXES=(
     /usr/share/foomatic
     /lib/firmware
     /usr/lib/firmware
+    # Epson ESC/P-R 一代的私有库目录（见 install-escpr.sh）：快照里有它，
+    # 重建容器后要能恢复，否则 filter 启动时找不到 libescpr.so.1。
+    /usr/lib/printer-driver-escpr
 )
 if [ -n "${MULTIARCH_LIBDIR}" ]; then
     ALLOWED_PREFIXES+=("${MULTIARCH_LIBDIR}")

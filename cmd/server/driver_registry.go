@@ -125,6 +125,13 @@ var driversRegistry = []DriverMeta{
 		MatchPatterns: []string{`Epson ET-`, `Epson L[0-9]`, `Epson WF-`, `Epson XP-`},
 	},
 	{
+		Name: "escpr", DisplayName: "Epson ESC/P-R 1.8.10",
+		Description: "把自带的 ESC/P-R 一代从 1.7.8 升到 1.8.10（622 个 PPD，多 54 个机型），需 glibc ≥ 2.38",
+		Arch:        []string{"amd64", "armhf", "arm64"}, NeedCompile: false,
+		// 只匹配 1.8.10 才新增的机型，避免把已经能用 1.7.8 / escpr2 的机器也推到这里。
+		MatchPatterns: []string{`Epson PX-M731F`, `Epson EW-M531F`, `Epson WF-3920`, `Epson WF-4920`, `Epson WF-4930`, `Epson WF-5930`, `Epson EP-889A`},
+	},
+	{
 		Name: "epson-cn", DisplayName: "Epson 国行驱动",
 		Description: "Epson L380, L455 等国行喷墨打印机",
 		Arch:        []string{"amd64"}, NeedCompile: false,
