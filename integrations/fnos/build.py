@@ -3,6 +3,7 @@
 import argparse
 import gzip
 import hashlib
+import io
 import json
 import os
 import re
@@ -57,6 +58,19 @@ def wizard(variant, install):
     return [{"stepTitle": "CUPS" if variant == "cups" else "CUPS Web", "items": items}]
 
 
+def uninstall_wizard():
+    data = field("radio", "uninstall_data", "应用数据 / Application data", "keep")
+    data["options"] = [
+        {"label": "保留数据，重新安装后可恢复 / Keep data (restored on reinstall)", "value": "keep"},
+        {"label": "删除数据，不可恢复 / Delete data (cannot be recovered)", "value": "delete"},
+    ]
+    return [{"stepTitle": "卸载 / Uninstall", "items": [
+        data,
+        {"type": "tips", "helpText": "数据保存在飞牛的应用数据目录内。选择保留时，重新安装应用会自动恢复全部内容；"
+                                     "选择删除将清空本应用的全部数据（Web 配置与数据库、上传/扫描件、CUPS 队列与驱动等），不可恢复。"},
+    ]}]
+
+
 def write_json(path, value):
     path.write_text(json.dumps(value, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
@@ -97,6 +111,50 @@ def validate_runtime(archive, variant, arch):
             raise ValueError("runtime executable does not match FPK architecture")
 
 
+def inject_driverless(runtime, dest):
+    """Append a driverless wrapper to the runtime tar for fnOS.
+
+    Inside the package's private mount namespace the .local hostname in
+    ippfind's URI cannot be resolved, so `driverless cat` emits an empty PPD
+    and adding IPP Everywhere network printers fails. The wrapper resolves
+    the DNS-SD service to a numeric URI via avahi-browse first and falls
+    back to the original binary (kept as driverless.real). Appending tar
+    members keeps every original byte as a prefix; the later member wins on
+    extraction. Only the fnOS package is patched - Docker images are not.
+    """
+    wrapper = (HERE / "driverless-wrapper.sh").read_bytes()
+    target = "usr/lib/cups/driver/driverless"
+    with tarfile.open(runtime) as tar:
+        members = tar.getmembers()
+        names = [m.name.removeprefix("./") for m in members]
+        if names.count(target) != 1:
+            raise ValueError("runtime must contain exactly one driverless binary")
+        if target + ".real" in names:
+            raise ValueError("driverless is already wrapped")
+        original = tar.extractfile(members[names.index(target)]).read()
+        last = members[-1]
+        end = (last.offset_data + last.size + 511) // 512 * 512
+    add = io.BytesIO()
+    with tarfile.open(fileobj=add, mode="w") as out:
+        for name, content in ((target + ".real", original), (target, wrapper)):
+            info = tarfile.TarInfo(name)
+            info.size = len(content)
+            info.mode = 0o755
+            info.uid = info.gid = 0
+            info.uname = info.gname = "root"
+            info.mtime = 0
+            out.addfile(info, io.BytesIO(content))
+    with runtime.open("rb") as src, dest.open("wb") as dst:
+        remaining = end
+        while remaining:
+            chunk = src.read(min(1024 * 1024, remaining))
+            if not chunk:
+                raise ValueError("runtime archive truncated")
+            dst.write(chunk)
+            remaining -= len(chunk)
+        dst.write(add.getvalue())
+
+
 def build(args):
     if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", args.version):
         raise ValueError("FPK version must be numeric X.Y.Z")
@@ -123,13 +181,18 @@ def build(args):
             path = stage / "cmd" / hook
             path.write_text(f'#!/bin/bash\nexec "$(dirname "$0")/service" {action}\n')
             path.chmod(0o755)
-        for hook in ("install_init", "uninstall_callback"):
-            path = stage / "cmd" / hook
-            path.write_text("#!/bin/bash\nexit 0\n")
-            path.chmod(0o755)
+        path = stage / "cmd" / "install_init"
+        path.write_text("#!/bin/bash\nexit 0\n")
+        path.chmod(0o755)
+        shutil.copy2(HERE / "uninstall-callback", stage / "cmd" / "uninstall_callback")
+        (stage / "cmd" / "uninstall_callback").chmod(0o755)
         # Compress only once in a standalone member, so fnOS can stream extraction
         # and the release asset stays small even with a large executable tree.
-        with args.runtime.open("rb") as src, gzip.open(app / "runtime.tar", "wb", compresslevel=2) as dst:
+        runtime_src = args.runtime
+        if args.variant in ("cups", "aio"):
+            runtime_src = work / "runtime-wrapped.tar"
+            inject_driverless(args.runtime, runtime_src)
+        with runtime_src.open("rb") as src, gzip.open(app / "runtime.tar", "wb", compresslevel=2) as dst:
             shutil.copyfileobj(src, dst, 1024 * 1024)
         command = f"{name}.Application"
         manifest = {
@@ -153,6 +216,7 @@ def build(args):
             }}})
         write_json(stage / "wizard/install", wizard(args.variant, True))
         write_json(stage / "wizard/config", wizard(args.variant, False))
+        write_json(stage / "wizard/uninstall", uninstall_wizard())
         for size, icon in [(64, "ICON.PNG"), (256, "ICON_256.PNG")]:
             subprocess.run(["convert", HERE.parents[1] / "website/logo.png", "-resize",
                             f"{size}x{size}", "-background", "none", "-gravity", "center",

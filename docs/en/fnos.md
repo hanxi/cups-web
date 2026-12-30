@@ -15,9 +15,9 @@ Install the FPKs you need manually in fnOS App Center. Packages come in two form
    - If you already have CUPS, install only the Web FPK and supply the server's TCP address or an absolute Unix socket path on the NAS. The Web app account needs permission to access the socket.
    - To run CUPS on fnOS, install and start the CUPS FPK in **App Center → Manual Install**, then install the Web FPK. CUPS listens on `127.0.0.1:631` by default. Enter `localhost:631` as the CUPS address in the Web wizard. If port 631 is occupied, use the existing CUPS service or choose another port for the new CUPS service and enter the same port in Web.
    - Set the `admin` password and Web port (default `1181`) when installing the Web FPK. The two packages store their data separately.
-4. Upgrade with a newer FPK of the same type and architecture (AIO to AIO, Web to Web, CUPS to CUPS). Back up the app's `var` directory before uninstalling.
+4. Upgrade with a newer FPK of the same type and architecture (AIO to AIO, Web to Web, CUPS to CUPS). Upgrading re-extracts the bundled runtime (rolling back to the previous one on failure) without touching the data directory. Uninstalling offers a choice to keep or delete application data; keeping is the default and a reinstall restores it. Back up the app's `var` directory before uninstalling.
 
-AIO's **LAN IPP and AirPrint** option is off by default; enabling it makes CUPS listen on TCP `631`. If `631` is already used by another service, the app reports a warning and keeps local Web printing available while LAN sharing stays off. The split Web page currently has no local driver management or scanning entry; use the AIO package when you need local driver management or scanning.
+AIO's **LAN IPP and AirPrint** option is off by default; enabling it makes CUPS listen on TCP `631`. If `631` is already used by another service, the app reports a warning and keeps local Web printing available while LAN sharing stays off. The split Web page currently has no local driver management or scanning entry; use the AIO package when you need local driver management or scanning. The Web service listens on IPv4 only (`0.0.0.0:<port>`), so no IPv6 wildcard listener appears on the host.
 
 ## Manage print queues and LAN sharing
 
@@ -33,7 +33,7 @@ lpinfo -m
 lpstat -p
 ```
 
-Choose the device URI and matching model from `lpinfo` output, then create a queue with `lpadmin -p <queue> -E -v <device-URI> -m <model>`. IPP Everywhere printers can use `-m everywhere`.
+Choose the device URI and matching model from `lpinfo` output, then create a queue with `lpadmin -p <queue> -E -v <device-URI> -m <model>`. IPP Everywhere printers can use `-m everywhere`. When adding an IPP Everywhere network printer, the bundled driverless first resolves the service name to a numeric address through Avahi before generating the PPD, avoiding the empty PPD caused by `.local` resolution failing inside the fnOS private mount namespace.
 
 Enable **LAN IPP and AirPrint** in the AIO or CUPS FPK app settings, then run `lpadmin -p <queue> -o printer-is-shared=true` inside the package to share a queue. New queues are not shared by default. Other devices can add the queue through `ipp://<NAS-address>:<IPP-port>/printers/<queue>`; the split CUPS package uses the IPP port chosen during installation, and AIO uses `631`. AirPrint also requires LAN UDP 5353 multicast; CUPS reuses fnOS's existing Avahi when available. If discovery fails, connect directly through the IPP address.
 
@@ -60,7 +60,7 @@ done
 
 The AIO package uses `aio-runtime` and contains the pure-Go Web service, CUPS printing stack, bundled PPD drivers, scanning tools, and SMB backend, without LibreOffice, Java, or the OFD JAR. The Web FPK uses pure Go document processing and contains no CUPS, LibreOffice, Java, OFD JAR, or Ghostscript. The CUPS FPK retains Ghostscript for print filters that require it.
 
-`smoke.py` checks the runtime archive and lifecycle scripts, and runs the packaged configuration validation hook directly, covering the default port, invalid ports, AIO sharing validation, and Web Unix Socket configuration. The release workflow also runs `--check-upgrade` as root: it first verifies that a corrupted archive fails without leaving a ready marker, then retries with the packaged archive and confirms that test data under the Web database or CUPS queue configuration path is preserved. Locally, run the same check with `sudo` on Linux matching the FPK architecture.
+`smoke.py` checks the runtime archive and lifecycle scripts, and runs the packaged configuration validation hook directly, covering the default port, invalid ports, AIO sharing validation, Web Unix Socket configuration, and the keep/delete branches of the uninstall callback. The release workflow also runs `--check-upgrade` as root: it first verifies that a corrupted archive fails without leaving a ready marker, then retries with the packaged archive, confirms that test data under the Web database or CUPS queue configuration path is preserved, and verifies that an existing ready marker does not let the upgrade keep the old runtime. Locally, run the same check with `sudo` on Linux matching the FPK architecture.
 
 Test on both fnOS architectures running version 1.2.1200 or later. Cover offline installation, start/stop and upgrade of the AIO and split packages, printing from Web, USB printers, LAN IPP, AirPrint, A4 paper, and scanning with AIO.
 
