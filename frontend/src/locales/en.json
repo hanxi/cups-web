@@ -881,7 +881,12 @@
     "camera_unavailable": "Live camera preview is unavailable here. You can take a photo or pick an image instead.",
     "camera_no_frame": "No camera picture arrived. You can take a photo or pick an image instead.",
     "camera_tap_to_play": "Tap to start preview",
-    "scan_pick_album": "Choose from album"
+    "scan_pick_album": "Choose from album",
+    "scan_brightness": "Brightness",
+    "scan_contrast": "Contrast",
+    "scan_restore_default": "Restore default",
+    "scan_lineart_contrast_hint": "Contrast isn't used for black and white line art.",
+    "scan_preview_failed": "Could not load the preview"
   },
   "api": {
     "preprocess_requires_full": "Upload preprocessing requires the full edition.",

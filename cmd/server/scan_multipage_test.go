@@ -21,6 +21,7 @@ import (
 type fakeScanTools struct {
 	dir     string
 	optFile string
+	optFail string
 	callLog string
 }
 
@@ -30,6 +31,7 @@ func newFakeScanTools(t *testing.T) *fakeScanTools {
 	f := &fakeScanTools{
 		dir:     dir,
 		optFile: filepath.Join(dir, "options.txt"),
+		optFail: filepath.Join(dir, "options.fail"),
 		callLog: filepath.Join(dir, "calls.txt"),
 	}
 	// At 200 DPI these pages are 36, 72 and 108 points wide. A rescan
@@ -52,6 +54,10 @@ if [ "$1" = "-L" ]; then
   exit 0
 fi
 if [ "$1" = "-A" ]; then
+  if [ -f "$OPT_FAIL" ]; then
+    echo "scanimage: failed to open device" >&2
+    exit 1
+  fi
   cat "$OPT_FILE"
   exit 0
 fi
@@ -76,6 +82,7 @@ esac
 `)
 	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
 	t.Setenv("OPT_FILE", f.optFile)
+	t.Setenv("OPT_FAIL", f.optFail)
 	t.Setenv("CALL_LOG", f.callLog)
 	t.Setenv("SCAN_COUNT", filepath.Join(dir, "count.txt"))
 	t.Setenv("FAIL_AT", "0")
@@ -88,6 +95,14 @@ esac
 func (f *fakeScanTools) setOptions(t *testing.T, raw string) {
 	t.Helper()
 	if err := os.WriteFile(f.optFile, []byte(raw), 0644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// failOptions 让模拟设备的 -A 探测失败,用于验证白名单回退。
+func (f *fakeScanTools) failOptions(t *testing.T) {
+	t.Helper()
+	if err := os.WriteFile(f.optFail, []byte("1"), 0644); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -133,7 +148,7 @@ func TestRunScanPipelineManualMultipage(t *testing.T) {
 	var got []progressCall
 	logBuf := &scanBuffer{}
 	size, err := runScanPipelineWithPages(context.Background(), logBuf, "dev", "Color", 200, "Flatbed", "pdf", out, 3,
-		func(done, total int) { got = append(got, progressCall{done, total}) })
+		func(done, total int) { got = append(got, progressCall{done, total}) }, scanTuning{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -177,7 +192,7 @@ func TestRunScanPipelineNativePDFSkipsLoop(t *testing.T) {
 	var got []progressCall
 	logBuf := &scanBuffer{}
 	if _, err := runScanPipelineWithPages(context.Background(), logBuf, "dev", "Color", 200, "ADF", "pdf", out, 3,
-		func(done, total int) { got = append(got, progressCall{done, total}) }); err != nil {
+		func(done, total int) { got = append(got, progressCall{done, total}) }, scanTuning{}); err != nil {
 		t.Fatal(err)
 	}
 	calls := f.calls(t)
@@ -202,7 +217,7 @@ func TestRunScanPipelineMultipageFailureCleanup(t *testing.T) {
 	out := filepath.Join(f.dir, "failed.pdf")
 	var got []progressCall
 	_, err := runScanPipelineWithPages(context.Background(), &scanBuffer{}, "dev", "Color", 200, "", "pdf", out, 3,
-		func(done, total int) { got = append(got, progressCall{done, total}) })
+		func(done, total int) { got = append(got, progressCall{done, total}) }, scanTuning{})
 	if err == nil {
 		t.Fatal("第 2 页失败应报错")
 	}
@@ -227,7 +242,7 @@ func TestScanInvalidPNGRemovesFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	out := filepath.Join(f.dir, "broken.pdf")
-	if _, err := runScanPipelineWithPages(context.Background(), &scanBuffer{}, "dev", "Gray", 200, "Flatbed", "pdf", out, 2, nil); err == nil {
+	if _, err := runScanPipelineWithPages(context.Background(), &scanBuffer{}, "dev", "Gray", 200, "Flatbed", "pdf", out, 2, nil, scanTuning{}); err == nil {
 		t.Fatal("invalid second page must fail the job")
 	}
 	if files, err := filepath.Glob(out + "*"); err != nil || len(files) != 0 {

@@ -35,7 +35,8 @@ var supportedScanFormats = map[string]bool{
 	"pdf":  true,
 }
 
-// 支持的扫描模式白名单。scanimage 常见枚举值:Color / Gray / Lineart。
+// 支持的扫描模式回退白名单。常规路径以设备上报的 mode 列表为准;
+// 设备选项探测失败或未上报 mode 时才用 Color / Gray / Lineart 兜底。
 // 保留原样(首字母大写),透传给 scanimage。
 var supportedScanModes = map[string]bool{
 	"Color":   true,
@@ -165,6 +166,9 @@ type scanJobRequest struct {
 	Filename   string `json:"filename"` // 可选,用户自定义文件名(不含扩展)
 	Pages      int    `json:"pages"`    // 可选,逐页换纸合成多页 PDF 的页数(0/缺省=1)
 	Manual     bool   `json:"manual"`   // 显式逐页确认标志:平板 PDF 逐页扫、合成一个多页
+	// Brightness / Contrast 是可选整数,用指针区分「没传」和「0」。
+	Brightness *int `json:"brightness,omitempty"`
+	Contrast   *int `json:"contrast,omitempty"`
 }
 
 func scanCreateJobHandler(w http.ResponseWriter, r *http.Request) {
@@ -186,10 +190,6 @@ func scanCreateJobHandler(w http.ResponseWriter, r *http.Request) {
 	mode := strings.TrimSpace(req.Mode)
 	if mode == "" {
 		mode = "Color"
-	}
-	if !supportedScanModes[mode] {
-		writeJSONError(w, http.StatusBadRequest, "mode 只支持 Color / Gray / Lineart")
-		return
 	}
 	format := strings.ToLower(strings.TrimSpace(req.Format))
 	if format == "" {
@@ -222,6 +222,19 @@ func scanCreateJobHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	if !scanDeviceExists(devices, device) {
 		writeJSONError(w, http.StatusNotFound, "指定的扫描设备不存在,请刷新设备列表")
+		return
+	}
+
+	// mode 与亮度/对比度按设备实际能力校验;探测失败或超时 10s 时
+	// loadScanOptionsForValidation 返回 nil,validateScanMode 自动退回白名单。
+	opts := loadScanOptionsForValidation(r.Context(), device)
+	if err := validateScanMode(mode, opts); err != nil {
+		writeJSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	tuning, err := resolveScanTuning(mode, req.Brightness, req.Contrast, opts)
+	if err != nil {
+		writeJSONError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 
@@ -285,10 +298,10 @@ func scanCreateJobHandler(w http.ResponseWriter, r *http.Request) {
 
 	runFn := func(runCtx context.Context, job *scanJob) (int64, error) {
 		if manualPages {
-			return runManualScanPipeline(runCtx, job, device, mode, dpi, source, pages, outputPath)
+			return runManualScanPipeline(runCtx, job, device, mode, dpi, source, pages, outputPath, tuning)
 		}
 		return runScanPipelineWithPages(runCtx, job.logBuf, device, mode, dpi, source, format, outputPath, pages,
-			func(done, total int) { updateScanJobProgress(job, done, total) })
+			func(done, total int) { updateScanJobProgress(job, done, total) }, tuning)
 	}
 	job := registerScanJob(jobID, recordID, sess.UserID, device, mode, dpi, source, format, pages, outputPath, filename, manualPages, runFn)
 
@@ -325,7 +338,7 @@ func normalizeScanPages(pages int, format string) (int, error) {
 //
 // 所有子进程都走 exec.CommandContext(变参),没有 shell,无注入面。
 func runScanPipeline(ctx context.Context, logBuf *scanBuffer, device, mode string, dpi int, source, format, outputPath string) (int64, error) {
-	return runScanPipelineWithPages(ctx, logBuf, device, mode, dpi, source, format, outputPath, 1, nil)
+	return runScanPipelineWithPages(ctx, logBuf, device, mode, dpi, source, format, outputPath, 1, nil, scanTuning{})
 }
 
 // runScanPipelineWithPages 是真正的扫描 pipeline。
@@ -335,13 +348,13 @@ func runScanPipeline(ctx context.Context, logBuf *scanBuffer, device, mode strin
 //     这条路径不走循环以免断流;否则按 pages 发起多次独立 scanimage 调用出临时 PNG,
 //     再由 Go 按页序和 DPI 合成 PDF，最后删除临时 PNG。
 func runScanPipelineWithPages(ctx context.Context, logBuf *scanBuffer, device, mode string, dpi int, source, format, outputPath string,
-	pages int, progress scanProgressFunc) (int64, error) {
+	pages int, progress scanProgressFunc, tuning scanTuning) (int64, error) {
 	if pages < 1 {
 		pages = 1
 	}
 	switch format {
 	case "png", "jpeg":
-		if err := runScanimage(ctx, logBuf, device, mode, dpi, source, format, outputPath); err != nil {
+		if err := runScanimage(ctx, logBuf, device, mode, dpi, source, format, outputPath, tuning); err != nil {
 			return 0, err
 		}
 	case "pdf":
@@ -352,7 +365,7 @@ func runScanPipelineWithPages(ctx context.Context, logBuf *scanBuffer, device, m
 		}
 		if optsErr == nil && scanSupportsNativeFormat(opts, "pdf") {
 			fmt.Fprintf(logBuf, "note: 后端支持 --format=pdf,一次调用直出\n")
-			if err := runScanimage(ctx, logBuf, device, mode, dpi, source, "pdf", outputPath); err != nil {
+			if err := runScanimage(ctx, logBuf, device, mode, dpi, source, "pdf", outputPath, tuning); err != nil {
 				return 0, err
 			}
 			if progress != nil {
@@ -375,7 +388,7 @@ func runScanPipelineWithPages(ctx context.Context, logBuf *scanBuffer, device, m
 			if pages > 1 {
 				fmt.Fprintf(logBuf, "note: 逐页扫描第 %d/%d 页,换好纸后继续\n", i+1, pages)
 			}
-			if err := runScanimage(ctx, logBuf, device, mode, dpi, source, "png", tmpPNG); err != nil {
+			if err := runScanimage(ctx, logBuf, device, mode, dpi, source, "png", tmpPNG, tuning); err != nil {
 				_ = os.Remove(outputPath)
 				return 0, err
 			}
@@ -426,7 +439,7 @@ func isAdfSource(source string) bool {
 // 流程:扫第1页 → awaiting → (next 扫下一页 | rescan 覆盖本页 | finish 合成)。
 // 临时页放 job.pageDir,finish 合成后统一清理;取消/超时由调用方 context 与 sweeper 兜底。
 func runManualScanPipeline(ctx context.Context, job *scanJob, device, mode string, dpi int, source string,
-	pages int, outputPath string) (int64, error) {
+	pages int, outputPath string, tuning scanTuning) (int64, error) {
 	pageDir := fmt.Sprintf("%s.tmp-%s", outputPath, job.id)
 	scanJobsMu.Lock()
 	job.pageDir = pageDir
@@ -441,7 +454,7 @@ func runManualScanPipeline(ctx context.Context, job *scanJob, device, mode strin
 	// 扫一页并登记进度。rescan 会覆盖同序号文件,不追加。
 	scanOne := func(n int) error {
 		fmt.Fprintf(job.logBuf, "note: 正在扫描第 %d 页\n", n)
-		if err := runScanimage(ctx, job.logBuf, device, mode, dpi, source, "png", pagePath(n)); err != nil {
+		if err := runScanimage(ctx, job.logBuf, device, mode, dpi, source, "png", pagePath(n), tuning); err != nil {
 			return err
 		}
 		scanJobsMu.Lock()
@@ -507,9 +520,21 @@ func runManualScanPipeline(ctx context.Context, job *scanJob, device, mode strin
 	}
 }
 
-func runScanimage(ctx context.Context, logBuf *scanBuffer, device, mode string, dpi int, source, format, outputPath string) error {
+func runScanimage(ctx context.Context, logBuf *scanBuffer, device, mode string, dpi int, source, format, outputPath string, tuning scanTuning) error {
+	// Lineart 下部分后端会拒绝 --contrast,统一在入口处丢弃。
+	if strings.EqualFold(mode, "Lineart") {
+		tuning.Contrast = nil
+	}
 	if useCUPSAgent() {
-		return fetchScanPage(ctx, logBuf, agentPage{device, mode, dpi, source, format}, outputPath)
+		return fetchScanPage(ctx, logBuf, agentPage{
+			Device:     device,
+			Mode:       mode,
+			DPI:        dpi,
+			Source:     source,
+			Format:     format,
+			Brightness: tuning.Brightness,
+			Contrast:   tuning.Contrast,
+		}, outputPath)
 	}
 	if host, ok := strings.CutPrefix(device, m7650Prefix); ok {
 		return runM7650Scan(ctx, logBuf, host, mode, dpi, source, format, outputPath)
@@ -523,6 +548,13 @@ func runScanimage(ctx context.Context, logBuf *scanBuffer, device, mode string, 
 	}
 	if source != "" {
 		args = append(args, "--source", source)
+	}
+	// 只在用户提交了与设备默认值不同的调节项时显式传入。
+	if tuning.Brightness != nil {
+		args = append(args, "--brightness", strconv.Itoa(*tuning.Brightness))
+	}
+	if tuning.Contrast != nil {
+		args = append(args, "--contrast", strconv.Itoa(*tuning.Contrast))
 	}
 	// 显式补几何参数,规避 escl (eSCL/AirScan) 后端默认 br-x/br-y 被 rounded
 	// 到 0 后 sane_start 报 Invalid argument 的问题(issue #112),也支持老式 -x/-y。

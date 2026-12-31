@@ -76,7 +76,7 @@ func TestAgentScanPage(t *testing.T) {
 	if err := agentGet(ctx, "capabilities", &caps); err != nil || !caps.Scanning || !caps.Drivers || caps.Protocol != agentProtocol {
 		t.Fatalf("caps=%+v err=%v", caps, err)
 	}
-	page := agentPage{"fake:flatbed", "Color", 200, "", "png"}
+	page := agentPage{Device: "fake:flatbed", Mode: "Color", DPI: 200, Source: "", Format: "png"}
 	output := filepath.Join(tools.dir, "result.png")
 	logs := &scanBuffer{}
 	if err := fetchScanPage(ctx, logs, page, output); err != nil {
@@ -91,9 +91,9 @@ func TestAgentScanPage(t *testing.T) {
 		t.Fatalf("unexpected scan result: %v", err)
 	}
 	for _, bad := range []agentPage{
-		{"unknown", "Color", 200, "", "png"},
-		{"fake:flatbed", "Color", 0, "", "png"},
-		{"fake:flatbed", "Color", 200, "", "../bad"},
+		{Device: "unknown", Mode: "Color", DPI: 200, Source: "", Format: "png"},
+		{Device: "fake:flatbed", Mode: "Color", DPI: 0, Source: "", Format: "png"},
+		{Device: "fake:flatbed", Mode: "Color", DPI: 200, Source: "", Format: "../bad"},
 	} {
 		if fetchScanPage(ctx, logs, bad, output) == nil {
 			t.Fatalf("accepted invalid page %+v", bad)

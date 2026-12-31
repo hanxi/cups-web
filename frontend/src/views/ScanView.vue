@@ -84,6 +84,58 @@
           <UInput v-model.number="form.pages" type="number" :min="1" :max="50" step="1" />
         </UFormField>
 
+        <!-- 高级设置折叠区：只在设备上报亮度/对比度时出现，沿用打印页的折叠写法 -->
+        <div v-if="hasDeviceAdjustments" class="border-t border-default pt-2">
+          <button
+            type="button"
+            class="flex items-center gap-1.5 w-full text-xs sm:text-sm text-primary hover:text-primary/80 transition cursor-pointer py-1"
+            @click="showAdvancedSettings = !showAdvancedSettings"
+          >
+            <UIcon
+              name="i-lucide-chevron-right"
+              class="w-3.5 h-3.5 transition-transform duration-200 shrink-0"
+              :class="showAdvancedSettings ? 'rotate-90' : ''"
+            />
+            <span class="font-medium">{{ t('ui.advanced_options') }}</span>
+          </button>
+          <div v-show="showAdvancedSettings" class="space-y-3 pt-2">
+            <div v-for="item in adjustmentItems" :key="item.key" class="space-y-1">
+              <div class="flex items-center gap-2 sm:gap-3 flex-wrap">
+                <span class="text-sm w-16 sm:w-20 shrink-0">{{ item.label }}</span>
+                <template v-if="item.option.type === 'range'">
+                  <USlider
+                    :model-value="Number(form[item.key])"
+                    :min="item.option.min"
+                    :max="item.option.max"
+                    :step="item.option.step"
+                    :disabled="item.disabled"
+                    class="flex-1 min-w-32"
+                    @update:model-value="setLevel(item.key, $event)"
+                  />
+                  <span class="text-sm tabular-nums w-8 text-right shrink-0">{{ form[item.key] }}</span>
+                </template>
+                <USelect
+                  v-else
+                  :model-value="form[item.key]"
+                  :items="item.option.items"
+                  value-key="value"
+                  label-key="label"
+                  :disabled="item.disabled"
+                  class="flex-1"
+                  @update:model-value="setLevel(item.key, $event)"
+                />
+                <UButton
+                  variant="ghost"
+                  size="xs"
+                  :disabled="item.disabled"
+                  @click="resetLevel(item.key)"
+                >{{ t('ui.scan_restore_default') }}</UButton>
+              </div>
+              <p v-if="item.key === 'contrast' && contrastDisabled" class="text-xs text-muted pl-16 sm:pl-20">{{ t('ui.scan_lineart_contrast_hint') }}</p>
+            </div>
+          </div>
+        </div>
+
         <UFormField :label="t('ui.filename_optional')">
           <UInput v-model="form.filename" :placeholder="t('ui.scan_generated_automatically_if_blank')" />
           <template #hint>{{ t('ui.scan_filename_help') }}</template>
@@ -204,6 +256,13 @@
               v-if="rec.status === 'succeeded'"
               size="xs"
               variant="ghost"
+              icon="i-lucide-eye"
+              @click="openPreview(rec)"
+            >{{ t('ui.preview') }}</UButton>
+            <UButton
+              v-if="rec.status === 'succeeded'"
+              size="xs"
+              variant="ghost"
               icon="i-lucide-download"
               @click="download(rec)"
             >{{ t('ui.download') }}</UButton>
@@ -218,6 +277,49 @@
         </div>
       </UCard>
     </div>
+
+    <!-- 扫描件预览：图片直接显示，PDF 复用打印预览组件 -->
+    <UModal v-model:open="previewOpen" :title="previewRecord?.filename || t('ui.preview')" :ui="{ content: 'max-w-4xl' }">
+      <template #content>
+        <div class="flex flex-col max-h-[85vh]">
+          <div class="p-4 pb-3 border-b border-default shrink-0 flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2 min-w-0">
+              <UIcon name="i-lucide-eye" class="w-5 h-5 shrink-0" />
+              <h3 class="text-base font-semibold truncate">{{ previewRecord?.filename || t('ui.preview') }}</h3>
+            </div>
+            <UButton :aria-label="t('accessibility.close')" variant="ghost" size="xs" icon="i-lucide-x" @click="closePreview" />
+          </div>
+          <div class="flex-1 overflow-auto p-4">
+            <div v-if="previewLoading" class="flex items-center justify-center py-12 gap-2 text-muted">
+              <UIcon name="i-lucide-loader-circle" class="w-5 h-5 animate-spin" /> {{ t('ui.loading') }}
+            </div>
+            <div v-else-if="previewError" class="text-sm text-error text-center py-12">{{ previewError }}</div>
+            <img
+              v-else-if="previewType === 'image' && previewUrl"
+              :src="previewUrl"
+              :alt="previewRecord?.filename || t('ui.preview')"
+              class="max-w-full max-h-[70vh] mx-auto object-contain"
+            />
+            <PrintPreview
+              v-else-if="previewType === 'pdf' && previewUrl"
+              :preview-url="previewUrl"
+              preview-type="pdf"
+              :paper-size-label="previewRecord?.filename || ''"
+              :paper-preview-style="{ aspectRatio: '210 / 297' }"
+            />
+          </div>
+          <div class="flex justify-end gap-2 p-4 pt-3 border-t border-default shrink-0">
+            <UButton variant="ghost" @click="closePreview">{{ t('ui.close') }}</UButton>
+            <UButton
+              v-if="previewRecord?.status === 'succeeded'"
+              color="primary"
+              icon="i-lucide-download"
+              @click="download(previewRecord)"
+            >{{ t('ui.download') }}</UButton>
+          </div>
+        </div>
+      </template>
+    </UModal>
   </div>
 </template>
 
@@ -226,6 +328,7 @@ import { useI18n } from 'vue-i18n'
 import { ref, computed, onMounted, onBeforeUnmount, watch } from 'vue'
 import { apiFetch, readError } from '../utils/api'
 import { translateError } from '../utils/translate-error.js'
+import PrintPreview from '../components/print/PrintPreview.vue'
 
 const { t, te, locale, n } = useI18n()
 
@@ -265,14 +368,26 @@ const form = ref({
   format: 'png',
   manualPages: false,
   pages: 1,
-  filename: ''
+  filename: '',
+  brightness: null,
+  contrast: null
 })
 
-const modeItems = computed(() => ([
-  { value: 'Color', label: t('ui.colour_color') },
-  { value: 'Gray', label: t('ui.greyscale_gray') },
-  { value: 'Lineart', label: t('ui.black_and_white_line_art_lineart') }
-]))
+// 模式下拉按设备上报的列表生成；设备没上报时退回旧的固定三项。
+const DEFAULT_MODE_VALUES = ['Color', 'Gray', 'Lineart']
+const deviceModeValues = ref(null)
+const modeItems = computed(() => (deviceModeValues.value?.length ? deviceModeValues.value : DEFAULT_MODE_VALUES)
+  .map(value => ({ value, label: localizeScanValue('mode', value) })))
+
+// 设备上报的亮度/对比度范围。值为 null 表示设备没上报,界面上不显示对应行。
+const advancedOptions = ref({ brightness: null, contrast: null })
+const showAdvancedSettings = ref(false)
+const contrastDisabled = computed(() => String(form.value.mode || '').toLowerCase() === 'lineart')
+const hasDeviceAdjustments = computed(() => !!(advancedOptions.value.brightness || advancedOptions.value.contrast))
+const adjustmentItems = computed(() => [
+  { key: 'brightness', label: t('ui.scan_brightness'), disabled: false },
+  { key: 'contrast', label: t('ui.scan_contrast'), disabled: contrastDisabled.value }
+].map(item => ({ ...item, option: advancedOptions.value[item.key] })).filter(item => item.option))
 // 分辨率默认档位:/api/scan/options 拉取失败或设备未上报 resolution 时兜底。
 const DEFAULT_RESOLUTION_ITEMS = computed(() => ([
   { value: '75', label: '75 dpi' },
@@ -448,11 +563,79 @@ async function probeDevice(device) {
   }
 }
 
+// 把设备上报的亮度/对比度整理成控件描述:range 用滑块,list 用下拉。
+function parseLevelOption(opt) {
+  if (!opt) return null
+  if (opt.type === 'range') {
+    const min = Number(opt.min)
+    const max = Number(opt.max)
+    const step = Number(opt.step)
+    if (!Number.isFinite(min) || !Number.isFinite(max) || max < min) return null
+    const def = Number(opt.default)
+    return {
+      type: 'range',
+      min,
+      max,
+      step: Number.isFinite(step) && step > 0 ? step : 1,
+      default: Number.isFinite(def) && def >= min && def <= max ? def : min
+    }
+  }
+  if (opt.type === 'list' && opt.values?.length) {
+    // 提交字段是整数,设备用枚举表示亮度时只接受纯数字选项。
+    if (!opt.values.every(value => Number.isInteger(Number(value)))) return null
+    return {
+      type: 'list',
+      values: opt.values,
+      default: opt.values.includes(opt.default) ? opt.default : opt.values[0],
+      items: opt.values.map(value => ({ value, label: String(value) }))
+    }
+  }
+  return null
+}
+
+function setLevel(key, value) {
+  const option = advancedOptions.value[key]
+  if (!option) return
+  if (option.type === 'range') {
+    const num = Number(value)
+    if (!Number.isFinite(num)) return
+    form.value[key] = Math.min(option.max, Math.max(option.min, Math.round(num)))
+    return
+  }
+  form.value[key] = String(value)
+}
+
+function resetLevel(key) {
+  const option = advancedOptions.value[key]
+  if (!option) return
+  form.value[key] = option.default
+}
+
+// 值等于设备默认值时提交不带该字段;否则带整数。
+function levelPayload(key) {
+  const option = advancedOptions.value[key]
+  if (!option) return undefined
+  if (key === 'contrast' && contrastDisabled.value) return undefined
+  const value = Number(form.value[key])
+  if (!Number.isInteger(value)) return undefined
+  if (option.type === 'range' && (value < option.min || value > option.max)) return undefined
+  if (option.type === 'list' && !option.values.map(String).includes(String(form.value[key]))) return undefined
+  if (String(form.value[key]) === String(option.default)) return undefined
+  return value
+}
+
 let optionsRequest = 0
 async function loadOptions(device) {
   const request = ++optionsRequest
   deviceSources.value = []
   deviceResolutionItems.value = null
+  deviceModeValues.value = null
+  if (!modeItems.value.some(item => item.value === form.value.mode)) {
+    form.value.mode = modeItems.value[0].value
+  }
+  advancedOptions.value = { brightness: null, contrast: null }
+  form.value.brightness = null
+  form.value.contrast = null
   if (!resolutionSelectItems.value.some(item => item.value === form.value.resolution)) {
     form.value.resolution = '300'
   }
@@ -505,6 +688,23 @@ async function loadOptions(device) {
     if (form.value.resolution !== 'custom' && !values.includes(form.value.resolution)) {
       form.value.resolution = (ro && values.includes(String(ro.default))) ? String(ro.default) : values[0]
     }
+    // 模式下拉按设备能力生成(issue #165):只列出设备真正支持的值,
+    // 当前选中值失效时回落到设备默认值,没有默认值就取第一项。
+    const mo = opts.mode
+    deviceModeValues.value = mo?.type === 'list' && mo.values?.length ? mo.values : null
+    const modeValues = modeItems.value.map((item) => item.value)
+    if (!modeValues.includes(form.value.mode)) {
+      form.value.mode = (mo?.default && modeValues.includes(mo.default)) ? mo.default : modeValues[0]
+    }
+    // 亮度/对比度只在设备上报可用范围时显示;没上报时请求里也不带这两个字段。
+    advancedOptions.value = {
+      brightness: parseLevelOption(opts.brightness),
+      contrast: parseLevelOption(opts.contrast)
+    }
+    for (const key of ['brightness', 'contrast']) {
+      const option = advancedOptions.value[key]
+      form.value[key] = option ? option.default : null
+    }
   } catch (e) {
     // 获取失败时保留默认选项。
   } finally {
@@ -546,18 +746,24 @@ async function startScan() {
   }
   starting.value = true
   try {
+    const payload = {
+      device: form.value.device,
+      mode: form.value.mode,
+      resolution,
+      source: form.value.source,
+      pages,
+      format: form.value.format,
+      manual: form.value.format === 'pdf' && form.value.manualPages && !sourceIsAdf.value,
+      filename: form.value.filename
+    }
+    // 亮度/对比度与设备默认值相同时不传,由设备保持默认;不然带整数。
+    const brightness = levelPayload('brightness')
+    if (brightness !== undefined) payload.brightness = brightness
+    const contrast = levelPayload('contrast')
+    if (contrast !== undefined) payload.contrast = contrast
     const resp = await apiFetch('/api/scan/jobs', {
       method: 'POST',
-      body: JSON.stringify({
-        device: form.value.device,
-        mode: form.value.mode,
-        resolution,
-        source: form.value.source,
-        pages,
-        format: form.value.format,
-        manual: form.value.format === 'pdf' && form.value.manualPages && !sourceIsAdf.value,
-        filename: form.value.filename
-      })
+      body: JSON.stringify(payload)
     }, () => emit('logout'))
     if (!resp.ok) {
       const msg = await readError(resp)
@@ -666,6 +872,58 @@ async function cancelCurrentJob() {
   }
 }
 
+// 历史预览:文件要带登录态取成 blob,不能直接把接口地址塞给 <img src>。
+const previewOpen = ref(false)
+const previewRecord = ref(null)
+const previewUrl = ref('')
+const previewType = ref('')
+const previewLoading = ref(false)
+const previewError = ref('')
+let previewRequest = 0
+
+function releasePreviewUrl() {
+  if (!previewUrl.value) return
+  try { URL.revokeObjectURL(previewUrl.value) } catch (e) { /* 已经释放过 */ }
+  previewUrl.value = ''
+}
+
+function closePreview() {
+  previewOpen.value = false
+}
+
+async function openPreview(rec) {
+  releasePreviewUrl()
+  previewRecord.value = rec
+  previewType.value = String(rec.format || '').toLowerCase() === 'pdf' ? 'pdf' : 'image'
+  previewError.value = ''
+  previewLoading.value = true
+  previewOpen.value = true
+  const request = ++previewRequest
+  try {
+    const resp = await apiFetch(`/api/scan/records/${rec.id}/file`, {}, () => emit('logout'))
+    if (!resp.ok) throw new Error(await readError(resp))
+    const blob = await resp.blob()
+    if (request !== previewRequest || !previewOpen.value) return
+    if (blob.type === 'application/pdf') previewType.value = 'pdf'
+    previewUrl.value = URL.createObjectURL(blob)
+  } catch (e) {
+    if (request !== previewRequest) return
+    previewError.value = e.message || t('ui.scan_preview_failed')
+  } finally {
+    if (request === previewRequest) previewLoading.value = false
+  }
+}
+
+// 点遮罩或按 Esc 关闭时也要清掉 blob URL。
+watch(previewOpen, (open) => {
+  if (open) return
+  previewRequest++
+  previewLoading.value = false
+  previewError.value = ''
+  previewRecord.value = null
+  releasePreviewUrl()
+})
+
 async function download(rec) {
   // 下载走 <a>,而不是 fetch,方便浏览器直接触发保存对话框。
   const a = document.createElement('a')
@@ -722,5 +980,6 @@ onMounted(async () => {
 })
 onBeforeUnmount(() => {
   clearTimer()
+  releasePreviewUrl()
 })
 </script>

@@ -110,13 +110,16 @@ type agentPage struct {
 	DPI    int
 	Source string
 	Format string
+	// 可选调节项;为空时不出现在 JSON 里,兼容使用 DisallowUnknownFields 的旧 agent。
+	Brightness *int `json:"brightness,omitempty"`
+	Contrast   *int `json:"contrast,omitempty"`
 }
 
 func agentPageHandler(w http.ResponseWriter, r *http.Request) {
 	var page agentPage
 	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16384))
 	decoder.DisallowUnknownFields()
-	if decoder.Decode(&page) != nil || decoder.Decode(&struct{}{}) != io.EOF || !supportedScanModes[page.Mode] || !supportedScanFormats[page.Format] {
+	if decoder.Decode(&page) != nil || decoder.Decode(&struct{}{}) != io.EOF || !supportedScanFormats[page.Format] || !validScanModeValue(page.Mode) {
 		writeJSONError(w, 400, "invalid scan parameters")
 		return
 	}
@@ -129,6 +132,16 @@ func agentPageHandler(w http.ResponseWriter, r *http.Request) {
 	devices, _, err := scanDeviceCacheGet(ctx, false)
 	if err != nil || !scanDeviceExists(devices, page.Device) {
 		writeJSONError(w, 404, "scanner unavailable")
+		return
+	}
+	opts := loadScanOptionsForValidation(ctx, page.Device)
+	if err := validateScanMode(page.Mode, opts); err != nil {
+		writeJSONError(w, 400, err.Error())
+		return
+	}
+	tuning, err := resolveScanTuning(page.Mode, page.Brightness, page.Contrast, opts)
+	if err != nil {
+		writeJSONError(w, 400, err.Error())
 		return
 	}
 	id, ok := tryAcquireScanDevice(page.Device)
@@ -145,7 +158,7 @@ func agentPageHandler(w http.ResponseWriter, r *http.Request) {
 	defer os.RemoveAll(dir)
 	path := dir + "/page." + page.Format
 	logs := &scanBuffer{}
-	if err := runScanimage(ctx, logs, page.Device, page.Mode, page.DPI, page.Source, page.Format, path); err != nil {
+	if err := runScanimage(ctx, logs, page.Device, page.Mode, page.DPI, page.Source, page.Format, path, tuning); err != nil {
 		writeJSONError(w, 500, err.Error()+" "+logs.String())
 		return
 	}
