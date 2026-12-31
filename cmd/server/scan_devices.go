@@ -45,11 +45,22 @@ type ScanOption struct {
 //
 // 特别行 "No scanners were identified." 表示零设备,直接返回空切片。
 func listScanDevices(ctx context.Context) ([]ScanDevice, string, error) {
+	return listScanDevicesWithForce(ctx, true)
+}
+
+// listScanDevicesWithForce 是 listScanDevices 的带 force 版本。
+// 分体部署时只有用户点「刷新设备」(force=true) 才让 agent 重新发现并清空
+// 设备选项缓存；普通缓存过期刷新请求 agent 的 devices，不清选项缓存。
+func listScanDevicesWithForce(ctx context.Context, force bool) ([]ScanDevice, string, error) {
 	// -q 只输出设备行,不输出"searching..." 之类的进度提示。
 	// 部分 SANE 版本 -q 与 -L 组合仍会打印发现进度到 stderr,不影响 stdout 解析。
 	if useCUPSAgent() {
+		path := "devices"
+		if force {
+			path = "devices?force=1"
+		}
 		var result struct{ Devices []ScanDevice }
-		err := agentGet(ctx, "devices?force=1", &result)
+		err := agentGet(ctx, path, &result)
 		return result.Devices, "", err
 	}
 	cmd := exec.CommandContext(ctx, "scanimage", "-L", "-q")
@@ -127,14 +138,17 @@ func listScanOptions(ctx context.Context, device string) (map[string]ScanOption,
 	if strings.HasPrefix(device, m7650Prefix) {
 		return m7650Options(), "", nil
 	}
-	cmd := exec.CommandContext(ctx, "scanimage", "-A", "-d", device)
-	out, err := cmd.CombinedOutput()
-	raw := string(out)
-	if err != nil {
-		return nil, raw, fmt.Errorf("scanimage -A -d %q 失败: %w", device, err)
-	}
-	opts := parseScanOptions(raw)
-	return opts, raw, nil
+	// issue #165 第二部分：已知设备直接返回进程内缓存，不再每次探测。
+	// M7650 专用路径在上方，不经过缓存。同一设备的并发请求只探测一次。
+	return loadScanOptionsWithSingleFlight(ctx, device, func(probeCtx context.Context) (map[string]ScanOption, string, error) {
+		cmd := exec.CommandContext(probeCtx, "scanimage", "-A", "-d", device)
+		out, err := cmd.CombinedOutput()
+		raw := string(out)
+		if err != nil {
+			return nil, raw, fmt.Errorf("scanimage -A -d %q 失败: %w", device, err)
+		}
+		return parseScanOptions(raw), raw, nil
+	})
 }
 
 // parseScanOptions 解析 `scanimage -A` 的输出,提取 MVP 需要的参数。

@@ -58,6 +58,11 @@ func scanListDevicesHandler(w http.ResponseWriter, r *http.Request) {
 	// force=1 时打穿缓存重新执行 scanimage -L(前端【刷新设备】使用);
 	// 未指定时命中 TTL 缓存,避免每次进扫描页都等 ~17s(issue #111 复测反馈)。
 	force := r.URL.Query().Get("force") == "1"
+	if force {
+		// Issue #165 第二部分:刷新设备列表时清掉已缓存的设备选项,下一次取选项重新探测。
+		// 分体部署时 Web 侧刷新会经 /v1/devices?force=1 到达 agent,agent 侧同样清空。
+		clearAllStoredScanOptions(ctx)
+	}
 	devices, raw, err := scanDeviceCacheGet(ctx, force)
 	if err != nil {
 		writeJSONError(w, http.StatusInternalServerError, fmt.Sprintf("列出扫描设备失败: %v\n%s", err, raw))
@@ -526,6 +531,8 @@ func runScanimage(ctx context.Context, logBuf *scanBuffer, device, mode string, 
 		tuning.Contrast = nil
 	}
 	if useCUPSAgent() {
+		// 分体部署时重试在真正执行 scanimage 的 agent 侧,这里只转发一次,
+		// 避免 Web 与 agent 各重试一次导致总共扫三次。
 		return fetchScanPage(ctx, logBuf, agentPage{
 			Device:     device,
 			Mode:       mode,
@@ -539,6 +546,44 @@ func runScanimage(ctx context.Context, logBuf *scanBuffer, device, mode string, 
 	if host, ok := strings.CutPrefix(device, m7650Prefix); ok {
 		return runM7650Scan(ctx, logBuf, host, mode, dpi, source, format, outputPath)
 	}
+	// Issue #165 第二部分:只有本次扫描开始前已缓存设备选项时,参数被设备拒绝
+	// 才值得清掉重探;没有缓存结果时不额外重扫,避免送稿器多走纸。
+	hadCachedOptions := scanDeviceOptionsCached(ctx, device)
+	output, commandFailed, err := runScanimageAttempt(ctx, logBuf, device, mode, dpi, source, format, outputPath, tuning)
+	if err == nil {
+		return nil
+	}
+	if !commandFailed || !hadCachedOptions || !scanOutputRejectedOption(output) {
+		return err
+	}
+	// 参数被拒绝:清掉该设备的选项,重新探测(构建几何参数时会再执行 scanimage -A
+	// 并覆盖缓存),然后重扫一次。仍失败就返回第二次的错误。
+	fmt.Fprintln(logBuf, "note: 扫描参数被设备拒绝，清除已存选项并重新探测后重试一次")
+	clearStoredScanOptions(ctx, device)
+	_, _, retryErr := runScanimageAttempt(ctx, logBuf, device, mode, dpi, source, format, outputPath, tuning)
+	return retryErr
+}
+
+// scanOutputRejectedOption 判断 scanimage 的输出(合并 stdout 与 stderr)是否
+// 表明参数被设备拒绝。只匹配这四类报错,其他失败(卡纸、I/O 错误等)不重试。
+func scanOutputRejectedOption(output string) bool {
+	lower := strings.ToLower(output)
+	for _, marker := range []string{
+		"setting of option",
+		"invalid argument",
+		"unsupported",
+		"unknown option",
+	} {
+		if strings.Contains(lower, marker) {
+			return true
+		}
+	}
+	return false
+}
+
+// runScanimageAttempt 执行一次 scanimage 调用。commandFailed 仅在 scanimage
+// 子进程自身失败时为 true,后处理失败(如 M1136 修复)不算参数被拒绝。
+func runScanimageAttempt(ctx context.Context, logBuf *scanBuffer, device, mode string, dpi int, source, format, outputPath string, tuning scanTuning) (output string, commandFailed bool, err error) {
 	args := []string{
 		"-d", device,
 		"--mode", mode,
@@ -559,23 +604,26 @@ func runScanimage(ctx context.Context, logBuf *scanBuffer, device, mode string, 
 	// 显式补几何参数,规避 escl (eSCL/AirScan) 后端默认 br-x/br-y 被 rounded
 	// 到 0 后 sane_start 报 Invalid argument 的问题(issue #112),也支持老式 -x/-y。
 	args = append(args, buildScanGeometryArgs(ctx, logBuf, device)...)
+	// 单独留存本次调用的 stdout+stderr,用于判断失败原因;同时继续写入实时日志。
+	scanOut := &scanBuffer{}
+	combined := io.MultiWriter(logBuf, scanOut)
 	cmd := exec.CommandContext(ctx, "scanimage", args...)
-	cmd.Stdout = logBuf
-	cmd.Stderr = logBuf
+	cmd.Stdout = combined
+	cmd.Stderr = combined
 	fmt.Fprintf(logBuf, "$ scanimage %s\n", strings.Join(args, " "))
 	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("scanimage 失败: %w", err)
+		return scanOut.String(), true, fmt.Errorf("scanimage 失败: %w", err)
 	}
 	if format == "png" && isM1136Scanner(device) {
 		trimmedRows, err := repairM1136ScanPNG(ctx, outputPath, dpi)
 		if err != nil {
-			return fmt.Errorf("M1136 扫描 PNG 不完整: %w", err)
+			return scanOut.String(), false, fmt.Errorf("M1136 扫描 PNG 不完整: %w", err)
 		}
 		if trimmedRows > 0 {
 			fmt.Fprintf(logBuf, "warn: M1136 扫描 PNG 缺少末尾 %d 行，已保存实际收到的完整像素行\n", trimmedRows)
 		}
 	}
-	return nil
+	return scanOut.String(), false, nil
 }
 
 func isM1136Scanner(device string) bool {

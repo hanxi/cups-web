@@ -56,6 +56,8 @@ func TestRunScanPipelineNativePDF(t *testing.T) {
 	if webLite {
 		return
 	}
+	// 设备选项已缓存；选项文件变了，按刷新设备的语义清掉缓存再测回退。
+	resetScanOptionMemoryCache()
 	if err := os.WriteFile(optFile, []byte("  --mode Color|Gray [Color]\n"), 0644); err != nil {
 		t.Fatal(err)
 	}

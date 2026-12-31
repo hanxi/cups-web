@@ -172,6 +172,7 @@ printf '%s\n' "$CUPS_TEST_SCAN_OPTIONS"
 		{"eSCL", "escl:https://192.0.2.10:443", scanOptionsEsclSample, []string{"--tl-x", "0", "--tl-y", "0", "--br-x", "215.9", "--br-y", "297"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			resetScanOptionMemoryCache()
 			t.Setenv("CUPS_TEST_SCAN_OPTIONS", tc.options)
 			got := buildScanGeometryArgs(t.Context(), &scanBuffer{}, tc.device)
 			if !slices.Equal(got, tc.want) {
