@@ -50,7 +50,7 @@ func TestManualScanPipelineNextRescanFinish(t *testing.T) {
 	}
 	doneCh := make(chan result, 1)
 	go func() {
-		size, err := runManualScanPipeline(context.Background(), job, "dev", "Color", 200, "Flatbed", 3, out)
+		size, err := runManualScanPipeline(context.Background(), job, "dev", "Color", 200, "Flatbed", 3, out, scanTuning{})
 		doneCh <- result{size, err}
 	}()
 
@@ -115,7 +115,7 @@ func TestManualScanAwaitingFields(t *testing.T) {
 	}
 	done := make(chan error, 1)
 	go func() {
-		_, err := runManualScanPipeline(t.Context(), job, "dev", "Color", 200, "Flatbed", 1, out)
+		_, err := runManualScanPipeline(t.Context(), job, "dev", "Color", 200, "Flatbed", 1, out, scanTuning{})
 		done <- err
 	}()
 	waitStatus(t, job, scanStatusAwaiting)

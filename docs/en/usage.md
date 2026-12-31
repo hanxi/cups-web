@@ -30,6 +30,8 @@ Select a device, resolution and PDF output. For a single image, choose PNG or JP
 
 Download the file from scan history. See the [FAQ](faq.md) for missing devices or incomplete scans.
 
+If the device list is slow to load, trim `/etc/sane.d/dll.conf` to the backends you actually use. The web page uses the cached device list by default; select **Refresh devices** to discover devices again.
+
 ## Administration
 
 Administrators manage users, fonts, print history and retention (`0` keeps records indefinitely). [Upload preprocessing](upload-preprocess.md) runs only on explicit request.

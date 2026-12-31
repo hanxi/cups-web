@@ -881,7 +881,12 @@
     "camera_unavailable": "当前页面调不起实时取景，可以直接拍照或从相册选图。",
     "camera_no_frame": "没等到相机画面，可以直接拍照或从相册选图。",
     "camera_tap_to_play": "点这里开始预览",
-    "scan_pick_album": "从相册选"
+    "scan_pick_album": "从相册选",
+    "scan_brightness": "亮度",
+    "scan_contrast": "对比度",
+    "scan_restore_default": "恢复默认",
+    "scan_lineart_contrast_hint": "黑白线稿模式下对比度不生效。",
+    "scan_preview_failed": "预览加载失败"
   },
   "api": {
     "preprocess_requires_full": "Web Lite 不支持上传预处理",
