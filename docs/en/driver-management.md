@@ -26,6 +26,19 @@ docker compose exec cups driver-list --installed
 
 Check that no queue needs the driver before running `docker compose exec cups driver-remove canon-ufr2`.
 
+### Canon inkjet printers: `canon-inkjet`
+
+`canon-inkjet` installs Canon's official IJ inkjet driver `cnijfilter2` 6.90 with **179 model PPDs**: the PIXMA / MAXIFY G (G1020–G7080), GX, GM, TS, TR, MG, MB, E, XK and iB families. Laser models still belong to `canon-ufr2` (imageCLASS / i-SENSYS / imageRUNNER / MF / LBP) and `canon-capt` (LBP2900); the three are separated by model prefix and do not overlap.
+
+```sh
+docker compose exec cups driver-install canon-inkjet
+docker compose exec cups lpinfo -m | grep -i 'canon-g'
+```
+
+- **amd64 and arm64 only.** Canon ships this release as amd64 / arm64 / i386 / mips64el debs; there is no 32-bit ARM binary, so `armhf` returns 3 and you should use driverless (IPP Everywhere) there.
+- The package drops four closed-source libraries into `/usr/lib` and 179 PPDs into `/usr/share/ppd` (linked into `/usr/share/cups/model` by its postinst). Those paths fall outside the file-level snapshot whitelist, so the script archives the vendor `.deb` under `packages/` and `restore-drivers` re-runs `dpkg -i` plus the postinst on container recreation.
+- The driver is fetched from Canon's CDN (`gdlp01.c-wss.com`) at install time and verified against a SHA-256 constant baked into the script. It **cannot** be mirrored in this repository's `cups-driver` release the way `escpr` is: the package contains closed-source binaries and section 2(1) of the Canon EULA forbids redistribution. Bump `CANON_IJ_URL` and `CANON_IJ_SHA256` in the script's config block together when upgrading.
+
 ### Epson inkjet printers on ARM64
 
 The Epson China package (`epson-cn`) is available only on amd64. In AIO and split deployments, look for your model in the built-in ESC/P-R list first. It includes the L805 and L455. For the L14150 or L8050, install **Epson ESC/P-R 2** (`escpr2`) under **Administration → Drivers**, then select the matching model when adding the queue.

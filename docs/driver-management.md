@@ -26,6 +26,19 @@ docker compose exec cups driver-list --installed
 
 卸载前先确认没有队列依赖该驱动，再运行 `docker compose exec cups driver-remove canon-ufr2`。
 
+### Canon 喷墨：`canon-inkjet`
+
+`canon-inkjet` 装佳能官方 IJ 喷墨驱动 `cnijfilter2` 6.90，一次带齐 **179 个机型 PPD**：PIXMA / MAXIFY 的 G（G1020–G7080）、GX、GM、TS、TR、MG、MB、E、XK、iB 系列。激光机型仍归 `canon-ufr2`（imageCLASS / i-SENSYS / imageRUNNER / MF / LBP）和 `canon-capt`（LBP2900），三方靠机型前缀区分，互不抢占。
+
+```sh
+docker compose exec cups driver-install canon-inkjet
+docker compose exec cups lpinfo -m | grep -i 'canon-g'
+```
+
+- 只支持 **amd64 与 arm64**。佳能这个版本只发布 amd64 / arm64 / i386 / mips64el 四种 deb，没有 32 位 ARM 二进制，`armhf` 返回 3，请改走免驱（IPP Everywhere）。
+- 包体会往 `/usr/lib` 放 4 个闭源库、往 `/usr/share/ppd` 放 179 个 PPD（由 postinst 软链进 `/usr/share/cups/model`），这些路径超出文件级快照白名单，所以脚本把官方 `.deb` 归档进 `packages/`，容器重建时由 `restore-drivers` 重新 `dpkg -i` 并重跑 postinst 才能完整恢复。
+- 驱动在安装时从佳能官方 CDN（`gdlp01.c-wss.com`）现取，SHA-256 由脚本内置常量校验。它**不能**像 `escpr` 那样把包上传到本仓库的 `cups-driver` Release 做镜像：包内含闭源二进制，Canon EULA 第 2 条禁止再分发。升级版本时同步改脚本配置段的 `CANON_IJ_URL` 与 `CANON_IJ_SHA256`。
+
 ### ARM64 上的 Epson 喷墨打印机
 
 Epson 国行驱动包（`epson-cn`）仅支持 amd64。使用 AIO 或分体部署时，先在内置的 ESC/P-R 驱动中查找型号，例如 L805、L455。使用 L14150、L8050 等机型时，在「管理 → 驱动」安装 **Epson ESC/P-R 2**（`escpr2`），再添加队列并选择对应型号。
