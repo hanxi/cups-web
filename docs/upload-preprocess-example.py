@@ -3,6 +3,10 @@
 # chmod +x 后把本文件绝对路径填进 upload_preprocess_cmd；唯一参数是落盘文件的绝对路径。
 # 依赖 pikepdf 由部署方自己装好（Docker 官方镜像默认没有），缺依赖 fail-open。
 # 契约：命中同目录临时文件 + os.replace 原子替换；没命中一个字节不动、exit 0；真出错才非 0。
+#   0 只表示「正常结束」，不表达是否改了文件；改没改由后端按前后字节数写日志。
+#   固定输出 PDF 1.4 传统 xref 表，不生成 xref stream / 对象流（老阅读器与 CUPS 老驱动只认它）。
+#   写出前有结构自检：任何不合规直接抛异常、原文件一个字节不动（rc=1，后端 fail-open）。
+#   任何一页拿不到主图原始 JPEG 就整份放弃，避免静默丢页。
 import io
 import os
 import re
@@ -125,10 +129,30 @@ def rebuild(imgs):
         pg.Resources = out.make_indirect(pikepdf.Dictionary(XObject=pikepdf.Dictionary({'/_Im0': st})))
         content = f'q\n{rw:.4f} 0 0 {rh:.4f} {x0:.4f} {H-y0-rh:.4f} cm\n/_Im0 Do\nQ\n'
         pg.Contents = out.make_indirect(pikepdf.Stream(out, content.encode('ascii')))
-    buf = io.BytesIO(); out.save(buf); out.close()
+    buf = io.BytesIO()
+    # 显式固定「PDF 1.4 + 传统 xref 表」：不同 pikepdf 版本对 Pdf.new() 的默认版本与
+    # object_stream_mode 不一致，若生成 1.7 + xref stream，老阅读器 / CUPS 老驱动会报
+    # 「找不到 xref 块」（项目 normalizePDF 存在的原因之一）。固定后跨版本行为确定。
+    try:
+        out.save(buf, force_version='1.4',
+                 object_stream_mode=pikepdf.ObjectStreamMode.disable,
+                 linearize=False)
+    except (TypeError, AttributeError):
+        out.save(buf)  # 老版本 pikepdf 无这些参数，退回默认（仍有 check_result 兜底）
+    out.close()
     return buf.getvalue()
 
 def check_result(data, n):
+    """写出前的最后一道闸：结构不合规就抛异常，绝不替换原文件。"""
+    if not data.startswith(b'%PDF-'):
+        raise RuntimeError('输出缺少 %PDF- 文件头')
+    tail = data[-4096:]
+    if b'startxref' not in tail or b'%%EOF' not in tail:
+        raise RuntimeError('输出尾部缺少 startxref / %%EOF')
+    if b'\nxref' not in tail and b'\r\nxref' not in tail:
+        raise RuntimeError('输出缺少传统 xref 表（可能被写成 xref stream）')
+    if b'/Type /XRef' in tail or b'/ObjStm' in tail:
+        raise RuntimeError('输出含 xref stream / 对象流，拒绝写出')
     pdf = pikepdf.open(io.BytesIO(data))
     try:
         assert len(pdf.pages) == n, '页数不一致'
@@ -166,9 +190,11 @@ def main():
                     im = main_jpeg(p)
                     if im: imgs.append(im)
         finally: pdf.close()
-        if not imgs: return 0
+        # 任何一页拿不到主图原始 JPEG 就整份放弃：否则会输出页数更少的 PDF 且
+        # check_result 用 len(imgs) 校验通过，造成静默丢页。
+        if len(imgs) != n: return 0
         data = rebuild(imgs)
-        check_result(data, len(imgs))
+        check_result(data, n)
         replace_atomic(path, data)
         return 0  # 命中也 0；改没改由后端按前后字节数写日志
     except Exception as e:
