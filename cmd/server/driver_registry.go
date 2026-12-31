@@ -107,6 +107,13 @@ var driversRegistry = []DriverMeta{
 		MatchPatterns: []string{`Canon LBP2900`, `Canon LBP-2900`},
 	},
 	{
+		Name: "canon-inkjet", DisplayName: "Canon IJ 喷墨",
+		Description: "Canon PIXMA / MAXIFY 喷墨打印机（G、GX、GM、TS、TR、MG、MB、E、XK、iB 系列，179 个 PPD）",
+		Arch:        []string{"amd64", "arm64"}, NeedCompile: false,
+		// 只认喷墨系列前缀，避开 canon-ufr2 的激光机型（LBP / MF / iR / imageCLASS）。
+		MatchPatterns: []string{`Canon G\d{4}`, `Canon GX\d{4}`, `Canon GM\d{4}`, `Canon TS\d{3,4}`, `Canon TR\d{3,4}`, `Canon MG\d{4}`, `Canon MB\d{4}`, `Canon iB\d{4}`, `Canon XK\d{2,3}`, `Canon E\d{3,4}`, `Canon MAXIFY`, `Canon PIXMA`},
+	},
+	{
 		Name: "hp-laserjet1020", DisplayName: "HP LaserJet 1020",
 		Description: "HP LaserJet 1020 固件 + A4 默认 PPD",
 		Arch:        []string{"all"}, NeedCompile: false,
