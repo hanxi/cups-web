@@ -27,6 +27,7 @@ type fakeScanTools struct {
 
 func newFakeScanTools(t *testing.T) *fakeScanTools {
 	t.Helper()
+	resetScanOptionMemoryCache()
 	dir := t.TempDir()
 	f := &fakeScanTools{
 		dir:     dir,
@@ -54,6 +55,7 @@ if [ "$1" = "-L" ]; then
   exit 0
 fi
 if [ "$1" = "-A" ]; then
+  if [ -n "$OPT_DELAY" ]; then sleep "$OPT_DELAY"; fi
   if [ -f "$OPT_FAIL" ]; then
     echo "scanimage: failed to open device" >&2
     exit 1
@@ -74,7 +76,12 @@ esac
 n=$(cat "$SCAN_COUNT" 2>/dev/null || echo 0)
 n=$((n+1))
 echo "$n" > "$SCAN_COUNT"
-if [ "$n" = "$FAIL_AT" ]; then exit 1; fi
+if [ -n "$FAIL_AT" ] && { [ "$FAIL_AT" = "all" ] || [ "$n" = "$FAIL_AT" ]; }; then
+  if [ -n "$FAIL_MSG" ]; then echo "fail-$n: $FAIL_MSG" >&2; fi
+  code="${FAIL_EXIT:-1}"
+  if [ -n "$FAIL_EXIT_STEP" ]; then code=$((code + n - 1)); fi
+  exit "$code"
+fi
 case " $* " in
   *" --format=pdf "*) printf '%%PDF-1.4 native' > "$out" ;;
   *) cat "$SCAN_FIXTURES/sample-$n.png" > "$out" ;;
@@ -86,6 +93,10 @@ esac
 	t.Setenv("CALL_LOG", f.callLog)
 	t.Setenv("SCAN_COUNT", filepath.Join(dir, "count.txt"))
 	t.Setenv("FAIL_AT", "0")
+	t.Setenv("FAIL_MSG", "")
+	t.Setenv("FAIL_EXIT", "1")
+	t.Setenv("FAIL_EXIT_STEP", "")
+	t.Setenv("OPT_DELAY", "")
 	if err := os.WriteFile(f.optFile, []byte("  --mode Color|Gray [Color]\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
@@ -119,6 +130,23 @@ func (f *fakeScanTools) calls(t *testing.T) string {
 func (f *fakeScanTools) failAt(t *testing.T, n int) {
 	t.Helper()
 	t.Setenv("FAIL_AT", strconv.Itoa(n))
+}
+
+// failScanAt 让第 n 次实际扫描失败,并把 msg 写到 stderr。
+func (f *fakeScanTools) failScanAt(t *testing.T, n int, msg string) {
+	t.Helper()
+	t.Setenv("FAIL_AT", strconv.Itoa(n))
+	t.Setenv("FAIL_MSG", msg)
+}
+
+// failScanAlways 让每次实际扫描都失败,并支持用 step 让第 n 次失败带不同退出码,
+// 便于验证返回的是第二次尝试的错误。
+func (f *fakeScanTools) failScanAlways(t *testing.T, msg string, exitCode, exitStep int) {
+	t.Helper()
+	t.Setenv("FAIL_AT", "all")
+	t.Setenv("FAIL_MSG", msg)
+	t.Setenv("FAIL_EXIT", strconv.Itoa(exitCode))
+	t.Setenv("FAIL_EXIT_STEP", strconv.Itoa(exitStep))
 }
 
 func checkScannedPDF(t *testing.T, data []byte, widths ...float64) {

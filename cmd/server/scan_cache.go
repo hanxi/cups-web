@@ -71,7 +71,7 @@ func newScanDeviceCacheFromEnv() *scanDeviceCache {
 
 func (c *scanDeviceCache) get(ctx context.Context, force bool) ([]ScanDevice, string, error) {
 	if c.ttl <= 0 {
-		return listScanDevices(ctx)
+		return listScanDevicesWithForce(ctx, force)
 	}
 
 	c.mu.Lock()
@@ -89,13 +89,13 @@ func (c *scanDeviceCache) get(ctx context.Context, force bool) ([]ScanDevice, st
 	c.inflight = load
 	c.mu.Unlock()
 
-	// 单飞:只有拿到 inflight 位置的 goroutine 真的调 listScanDevices。
+	// 单飞:只有拿到 inflight 位置的 goroutine 真的调 listScanDevicesWithForce。
 	// 用独立的 context.Background 派生超时,避免调用方 ctx 提前取消把
 	// 结果扔给其它 waiter——它们的 ctx 可能还长着(比如 probe 有独立超时)。
 	loadCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	go func() {
 		defer cancel()
-		devices, raw, err := listScanDevices(loadCtx)
+		devices, raw, err := listScanDevicesWithForce(loadCtx, force)
 		c.mu.Lock()
 		if err == nil {
 			c.entry = &scanDeviceCacheEntry{
