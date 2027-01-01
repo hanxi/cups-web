@@ -295,7 +295,7 @@
           <template #header-actions>
             <PrintPresets v-if="printMode === 'standard' || printMode === 'camera_scan'" :can-manage="canManagePresets" :snapshot="currentPrintSettings"
               :can-set-default="session?.role === 'admin'" :default-preset="defaultPreset"
-              @apply="applyPrintSettings" @reset="resetPrintSettings" @refresh-default="loadDefaultPreset"
+              @apply="applyPrintSettings" @reset="resetPrintSettings" @refresh-default="loadDefaultPreset" @refresh-my-default="loadMyDefaultPreset"
               @update-default="updateDefaultPreset" @logout="emit('logout')" />
           </template>
         </PrintOptions>
@@ -617,7 +617,9 @@ const settingRefs = {
 // guest 为多人共享账号，预置会互相覆盖，只保留「恢复默认」。
 const canManagePresets = computed(() => !!props.session && props.session.username !== 'guest')
 const defaultPreset = ref(null)
+const myDefaultPreset = ref(null)
 let defaultPresetRequest = 0
+let myDefaultPresetRequest = 0
 let settingsBeforeDefault = null
 // 递增后 PrinterMediaOptions 按当前纸张重新匹配本打印机的驱动选项。
 const driverRematchKey = ref(0)
@@ -644,7 +646,8 @@ function applyPrintSettings(raw) {
 
 function resetPrintSettings() {
   pageRange.value = ''
-  if (defaultPreset.value) applyDefaultPreset()
+  if (myDefaultPreset.value) applyPresetAsDefault(myDefaultPreset.value)
+  else if (defaultPreset.value) applyDefaultPreset()
   else applyPrintSettings({})
 }
 
@@ -660,9 +663,37 @@ async function loadDefaultPreset() {
   }
 }
 
-function applyDefaultPreset() {
+// 「我的默认」只对登录用户生效；访客没有个人预置。读取失败或默认已被删除时
+// 当作没有设置，不打断页面。
+async function loadMyDefaultPreset() {
+  const request = ++myDefaultPresetRequest
+  if (!canManagePresets.value) {
+    myDefaultPreset.value = null
+    return
+  }
+  try {
+    const resp = await apiFetch('/api/print-presets', {}, () => emit('logout'))
+    if (!resp.ok) {
+      if (request === myDefaultPresetRequest) myDefaultPreset.value = null
+      return
+    }
+    const list = await resp.json()
+    if (request === myDefaultPresetRequest) {
+      myDefaultPreset.value = Array.isArray(list) ? list.find(p => p.isDefault) ?? null : null
+    }
+  } catch {
+    if (request === myDefaultPresetRequest) myDefaultPreset.value = null
+  }
+}
+
+function applyPresetAsDefault(preset) {
+  if (!preset) return
   settingsBeforeDefault ??= currentPrintSettings()
-  applySettingsWithPrinter(defaultPreset.value.settings)
+  applySettingsWithPrinter(preset.settings)
+}
+
+function applyDefaultPreset() {
+  applyPresetAsDefault(defaultPreset.value)
 }
 
 function updateDefaultPreset(preset) {
@@ -681,6 +712,25 @@ function applySettingsWithPrinter(raw) {
 
 function rememberPrintSettings() {
   if (printMode.value === 'standard') writeLastPrintSettings(currentPrintSettings({ includeWatermark: false }))
+}
+
+// 打开页面与切回标准模式时的顺序：上次设置 → 我的默认 → 全站默认 → 出厂默认。
+// 文字、发票和证件模式不套用站点/个人默认，只沿用上次设置。
+function applyPreferredPrintSettings(includeDefaults = true) {
+  const last = readLastPrintSettings()
+  if (last) {
+    applyPrintSettings(last)
+    return
+  }
+  if (includeDefaults && myDefaultPreset.value) {
+    applyPresetAsDefault(myDefaultPreset.value)
+    return
+  }
+  if (includeDefaults && defaultPreset.value) {
+    applyDefaultPreset()
+    return
+  }
+  applyPrintSettings({})
 }
 
 // ─── 打印模式 ─────────────────────────────────────────────
@@ -2366,8 +2416,7 @@ function switchMode(mode) {
     paperSize.value = 'A4'
     driverOptions.value = { ...driverOptions.value, pageSize: undefined }
   } else {
-    applyPrintSettings(readLastPrintSettings())
-    if ((mode === 'standard' || mode === 'camera_scan') && defaultPreset.value) applyDefaultPreset()
+    applyPreferredPrintSettings(mode === 'standard' || mode === 'camera_scan')
   }
 }
 
@@ -2508,11 +2557,10 @@ let unmounted = false
 
 // ─── 生命周期 ─────────────────────────────────────────────
 onMounted(async () => {
-  await Promise.all([loadPrinters(), loadDefaultPreset(), loadPreprocessAvailability()])
+  await Promise.all([loadPrinters(), loadDefaultPreset(), loadMyDefaultPreset(), loadPreprocessAvailability()])
   if (unmounted) return
   if (printMode.value === 'standard' || printMode.value === 'camera_scan') {
-    applyPrintSettings(readLastPrintSettings())
-    if (defaultPreset.value) applyDefaultPreset()
+    applyPreferredPrintSettings()
   }
   initializing.value = false
   if (printer.value) loadPrinterInfo()
@@ -2526,6 +2574,7 @@ onMounted(async () => {
 onUnmounted(() => {
   unmounted = true
   defaultPresetRequest++
+  myDefaultPresetRequest++
   clearInterval(recordsTimer)
   clearInterval(printerInfoTimer)
   if (jobsTimer) clearInterval(jobsTimer)

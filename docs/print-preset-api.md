@@ -29,6 +29,10 @@ curl --fail-with-body -H "Authorization: Bearer $CUPS_WEB_API_KEY" \
   "$CUPS_WEB_URL/api/print-presets"
 ```
 
+## 我的默认
+
+`GET /api/print-presets` 的每条预置带有 `isDefault`。用 `PUT /api/print-presets/{id}/default` 设置当前账号的默认预置：请求体 `{"value":true}` 表示设为我的默认，`{"value":false}` 表示取消；同一账号最多一个。预置不属于当前账号时返回 `404`，访客返回 `403`，成功返回更新后的预置。网页打开时按「本浏览器上次的设置 → 我的默认 → 全站默认 → 出厂默认」填写表单，点「恢复默认」时按「我的默认 → 全站默认 → 出厂默认」。管理员设置的全站默认与我的默认互不影响。
+
 ## 提交打印
 
 ### 使用预置里的打印机和参数

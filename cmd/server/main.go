@@ -216,6 +216,7 @@ func main() {
 	protected.HandleFunc("/print-presets", printPresetListHandler).Methods("GET")
 	protected.HandleFunc("/print-presets", printPresetCreateHandler).Methods("POST")
 	protected.HandleFunc("/print-presets/{id:[0-9]+}", printPresetUpdateHandler).Methods("PUT")
+	protected.HandleFunc("/print-presets/{id:[0-9]+}/default", printPresetDefaultHandler).Methods("PUT")
 	protected.HandleFunc("/print-presets/{id:[0-9]+}", printPresetDeleteHandler).Methods("DELETE")
 	protected.HandleFunc("/print-default", printDefaultHandler).Methods("GET")
 	protected.HandleFunc("/document-fonts", documentFontsHandler).Methods("GET")

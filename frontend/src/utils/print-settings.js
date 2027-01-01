@@ -110,6 +110,15 @@ export function snapshotPrintSettings(values, { includeWatermark = true } = {}) 
   return sanitizePrintSettings(snapshot)
 }
 
+// 补齐缺省值后再比较，避免字段顺序、旧预置缺少字段影响判断。
+function comparablePrintSettings(raw) {
+  return snapshotPrintSettings({ ...DEFAULT_PRINT_SETTINGS, ...sanitizePrintSettings(raw) })
+}
+
+export function samePrintSettings(a, b) {
+  return JSON.stringify(comparablePrintSettings(a)) === JSON.stringify(comparablePrintSettings(b))
+}
+
 export function readLastPrintSettings(browser = globalThis) {
   const raw = readPreference(LAST_PRINT_SETTINGS_KEY, browser)
   if (!raw) return null

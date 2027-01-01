@@ -1,8 +1,8 @@
 <template>
   <div>
-    <UDropdownMenu :items="menuItems" :content="{ align: 'end' }">
+    <UDropdownMenu :items="menuItems" :content="{ align: 'end' }" @update:open="onMenuOpenChange">
       <UButton variant="ghost" color="neutral" size="xs" icon="i-lucide-bookmark" trailing-icon="i-lucide-chevron-down" :loading="loading">
-        {{ t('ui.print_presets') }}
+        {{ presetsButtonLabel }}
       </UButton>
     </UDropdownMenu>
 
@@ -33,11 +33,9 @@
             <UIcon name="i-lucide-bookmark" class="w-5 h-5 text-primary" /> {{ t('ui.manage_presets') }} </h3>
           <div v-if="canSetDefault" class="space-y-2 text-sm">
             <p class="text-muted">{{ t('ui.shared_print_default_help') }}</p>
-            <div v-if="defaultPreset" class="flex flex-wrap items-center gap-2">
-              <span class="min-w-0 break-all">{{ t('ui.shared_print_default_current', { name: defaultPreset.name }) }}</span>
-              <UButton size="xs" variant="outline" color="neutral" :loading="savingDefault" :disabled="busyId !== 0"
-                @click="setDefault(0)">{{ t('ui.clear_shared_print_default') }}</UButton>
-            </div>
+            <p class="text-muted">
+              {{ defaultPreset ? t('ui.shared_print_default_current', { name: defaultPreset.name }) : t('ui.shared_print_default_none') }}
+            </p>
           </div>
           <p v-if="presets.length === 0" class="text-sm text-muted">{{ t('ui.no_saved_presets') }}</p>
           <ul v-else class="divide-y divide-default border border-default rounded-lg">
@@ -45,17 +43,29 @@
               <UInput v-if="renamingId === p.id" v-model="renameValue" maxlength="64" size="sm" class="flex-1" autofocus
                 @keydown.enter="renamePreset(p)" @keydown.esc="renamingId = 0" />
               <span v-else class="flex-1 text-sm truncate" :title="p.name">{{ p.name }}</span>
+              <UBadge v-if="canManage && p.isDefault" color="primary" variant="subtle" size="xs">{{ t('ui.my_print_default') }}</UBadge>
               <template v-if="renamingId === p.id">
                 <UButton size="xs" color="primary" icon="i-lucide-check" :aria-label="t('ui.save')" :loading="busyId === p.id" :disabled="!renameValue.trim()" @click="renamePreset(p)" />
                 <UButton size="xs" variant="ghost" icon="i-lucide-x" :aria-label="t('ui.cancel')" @click="renamingId = 0" />
               </template>
               <template v-else>
-                <UButton v-if="canSetDefault" size="xs" variant="ghost" icon="i-lucide-star"
-                  :title="t('ui.set_shared_print_default')" :aria-label="t('ui.set_shared_print_default')"
-                  :disabled="savingDefault || busyId !== 0 || defaultPreset?.id === p.id" @click="setDefault(p.id)" />
-                <UButton size="xs" variant="ghost" icon="i-lucide-pencil" :title="t('ui.rename_preset')" :aria-label="t('ui.rename_preset')" :disabled="savingDefault || busyId !== 0" @click="startRename(p)" />
-                <UButton size="xs" variant="ghost" icon="i-lucide-save" :title="t('ui.update_preset_with_current_settings')" :aria-label="t('ui.update_preset_with_current_settings')" :loading="busyId === p.id" :disabled="savingDefault || busyId !== 0" @click="overwritePreset(p)" />
-                <UButton size="xs" variant="ghost" color="error" icon="i-lucide-trash-2" :title="t('ui.delete')" :aria-label="t('ui.delete')" :disabled="savingDefault || busyId !== 0" @click="deletePreset(p)" />
+                <div v-if="canManage || canSetDefault" class="flex items-center gap-3 mr-1">
+                  <UButton v-if="canManage && !p.isDefault" size="xs" variant="ghost" icon="i-lucide-star"
+                    :title="t('ui.set_my_print_default')" :aria-label="t('ui.set_my_print_default')"
+                    :disabled="savingDefault || savingMyDefault || busyId !== 0" @click="setMyDefault(p, true)" />
+                  <UButton v-else-if="canManage && p.isDefault" size="xs" variant="ghost" icon="i-lucide-star-off"
+                    :title="t('ui.clear_my_print_default')" :aria-label="t('ui.clear_my_print_default')"
+                    :disabled="savingDefault || savingMyDefault || busyId !== 0" @click="setMyDefault(p, false)" />
+                  <UButton v-if="canSetDefault && defaultPreset?.id !== p.id" size="xs" variant="ghost" icon="i-lucide-globe"
+                    :title="t('ui.set_shared_print_default')" :aria-label="t('ui.set_shared_print_default')"
+                    :disabled="savingDefault || savingMyDefault || busyId !== 0" @click="setDefault(p.id)" />
+                  <UButton v-else-if="canSetDefault" size="xs" variant="ghost" icon="i-lucide-globe-off"
+                    :title="t('ui.clear_shared_print_default')" :aria-label="t('ui.clear_shared_print_default')"
+                    :disabled="savingDefault || savingMyDefault || busyId !== 0" @click="setDefault(0)" />
+                </div>
+                <UButton size="xs" variant="ghost" icon="i-lucide-pencil" :title="t('ui.rename_preset')" :aria-label="t('ui.rename_preset')" :disabled="savingDefault || savingMyDefault || busyId !== 0" @click="startRename(p)" />
+                <UButton size="xs" variant="ghost" icon="i-lucide-save" :title="t('ui.update_preset_with_current_settings')" :aria-label="t('ui.update_preset_with_current_settings')" :loading="busyId === p.id" :disabled="savingDefault || savingMyDefault || busyId !== 0" @click="overwritePreset(p)" />
+                <UButton size="xs" variant="ghost" color="error" icon="i-lucide-trash-2" :title="t('ui.delete')" :aria-label="t('ui.delete')" :disabled="savingDefault || savingMyDefault || busyId !== 0" @click="deletePreset(p)" />
               </template>
             </li>
           </ul>
@@ -70,8 +80,9 @@
 
 <script setup>
 import { useI18n } from 'vue-i18n'
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, watch } from 'vue'
 import { apiFetch, readError } from '../../utils/api'
+import { samePrintSettings } from '../../utils/print-settings.js'
 
 // 打印预置入口（issue #128）：命名预置存服务端，按用户隔离。
 // guest 是多人共享账号，只能恢复打印页默认设置。
@@ -85,7 +96,7 @@ const props = defineProps({
   // 返回当前表单的打印参数快照（含水印文字）
   snapshot: { type: Function, required: true }
 })
-const emit = defineEmits(['apply', 'reset', 'refresh-default', 'update-default', 'logout'])
+const emit = defineEmits(['apply', 'reset', 'refresh-default', 'refresh-my-default', 'update-default', 'logout'])
 
 const presets = ref([])
 const loading = ref(false)
@@ -97,6 +108,20 @@ const renamingId = ref(0)
 const renameValue = ref('')
 const busyId = ref(0)
 const savingDefault = ref(false)
+const savingMyDefault = ref(false)
+const matchedPresetName = ref('')
+
+const presetsButtonLabel = computed(() => matchedPresetName.value
+  ? t('ui.print_presets_with_name', { name: matchedPresetName.value })
+  : t('ui.print_presets'))
+
+// snapshot() 读取的是打印页的响应式表单值；参数或预置列表变化时只触发一次，
+// 不在每次渲染时比较。打开菜单时也会再刷新一次当前预置名。
+watch(
+  [() => JSON.stringify(props.snapshot?.() ?? null), () => presets.value],
+  () => { matchedPresetName.value = matchingPresetName() },
+  { immediate: true }
+)
 
 const sameNamePreset = computed(() => {
   const name = saveName.value.trim()
@@ -143,6 +168,17 @@ function jsonBody(method, body) {
   return { method, body: JSON.stringify(body) }
 }
 
+function matchingPresetName() {
+  const current = props.snapshot()
+  return presets.value.find(p => samePrintSettings(current, p.settings))?.name ?? ''
+}
+
+// 下拉菜单打开时比较一次当前表单参数，避免每次渲染都做多组快照对比。
+function onMenuOpenChange(open) {
+  if (!open) return
+  matchedPresetName.value = matchingPresetName()
+}
+
 function applyPreset(p) {
   emit('apply', p.settings)
   toast.add({ title: t('ui.preset_applied', { p0: p.name }), color: 'success', icon: 'i-lucide-check-circle' })
@@ -161,19 +197,30 @@ function openSave() {
 function openManage() {
   renamingId.value = 0
   showManage.value = true
-  refreshDefault()
+  refreshDefaults()
 }
 
 async function setDefault(presetId) {
-  if (savingDefault.value || busyId.value) return
+  if (savingDefault.value || savingMyDefault.value || busyId.value) return
   savingDefault.value = true
   const result = await request('/api/admin/print-default', jsonBody('PUT', { presetId }), t('ui.could_not_save_shared_print_default'))
   savingDefault.value = false
   if (result) emit('update-default', result.preset)
 }
 
-function refreshDefault() {
+async function setMyDefault(preset, value) {
+  if (savingMyDefault.value || savingDefault.value || busyId.value) return
+  savingMyDefault.value = true
+  const result = await request(`/api/print-presets/${preset.id}/default`, jsonBody('PUT', { value }), t('ui.could_not_save_my_print_default'))
+  savingMyDefault.value = false
+  if (!result) return
+  await loadPresets()
+  emit('refresh-my-default')
+}
+
+function refreshDefaults() {
   if (props.canSetDefault) emit('refresh-default')
+  emit('refresh-my-default')
 }
 
 async function savePreset() {
@@ -189,7 +236,7 @@ async function savePreset() {
   if (!saved) return
   showSave.value = false
   toast.add({ title: t('ui.preset_saved', { p0: saved.name }), color: 'success', icon: 'i-lucide-check-circle' })
-  if (existing) refreshDefault()
+  if (existing) refreshDefaults()
   await loadPresets()
 }
 
@@ -207,7 +254,7 @@ async function renamePreset(p) {
   busyId.value = 0
   if (!saved) return
   renamingId.value = 0
-  refreshDefault()
+  refreshDefaults()
   await loadPresets()
 }
 
@@ -218,7 +265,7 @@ async function overwritePreset(p) {
   busyId.value = 0
   if (!saved) return
   toast.add({ title: t('ui.preset_saved', { p0: saved.name }), color: 'success', icon: 'i-lucide-check-circle' })
-  refreshDefault()
+  refreshDefaults()
   await loadPresets()
 }
 
@@ -228,7 +275,7 @@ async function deletePreset(p) {
   const ok = await request(`/api/print-presets/${p.id}`, { method: 'DELETE' }, t('ui.could_not_delete_print_preset'))
   busyId.value = 0
   if (ok) {
-    refreshDefault()
+    refreshDefaults()
     await loadPresets()
   }
 }

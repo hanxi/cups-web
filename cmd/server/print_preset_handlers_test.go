@@ -23,6 +23,7 @@ func printPresetRequest(t *testing.T, method, path, body string, sess auth.Sessi
 	r.HandleFunc("/print-presets", printPresetListHandler).Methods("GET")
 	r.HandleFunc("/print-presets", printPresetCreateHandler).Methods("POST")
 	r.HandleFunc("/print-presets/{id:[0-9]+}", printPresetUpdateHandler).Methods("PUT")
+	r.HandleFunc("/print-presets/{id:[0-9]+}/default", printPresetDefaultHandler).Methods("PUT")
 	r.HandleFunc("/print-presets/{id:[0-9]+}", printPresetDeleteHandler).Methods("DELETE")
 	req := httptest.NewRequest(method, path, strings.NewReader(body))
 	req = req.WithContext(auth.WithSession(req.Context(), sess))
@@ -117,6 +118,125 @@ func TestSitePrintDefault(t *testing.T) {
 	}
 	if got := getDefault(); got != `{"preset":null}` {
 		t.Fatalf("deleted default: %s", got)
+	}
+}
+
+func TestPrintPresetPersonalDefault(t *testing.T) {
+	s, user := scheduledTestStore(t)
+	previousStore := appStore
+	appStore = s
+	t.Cleanup(func() { appStore = previousStore })
+	owner := auth.Session{UserID: user.ID, Username: user.Username, Role: user.Role}
+
+	create := func(name string) userPrintPresetResponse {
+		t.Helper()
+		rec := printPresetRequest(t, "POST", "/print-presets", `{"name":"`+name+`","settings":{}}`, owner)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("create %s: %d %s", name, rec.Code, rec.Body)
+		}
+		var preset userPrintPresetResponse
+		if err := json.Unmarshal(rec.Body.Bytes(), &preset); err != nil {
+			t.Fatal(err)
+		}
+		return preset
+	}
+	list := func(session auth.Session) []userPrintPresetResponse {
+		t.Helper()
+		rec := printPresetRequest(t, "GET", "/print-presets", "", session)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("list: %d %s", rec.Code, rec.Body)
+		}
+		var presets []userPrintPresetResponse
+		if err := json.Unmarshal(rec.Body.Bytes(), &presets); err != nil {
+			t.Fatal(err)
+		}
+		return presets
+	}
+	defaults := func(session auth.Session) map[int64]bool {
+		t.Helper()
+		result := map[int64]bool{}
+		for _, preset := range list(session) {
+			result[preset.ID] = preset.IsDefault
+		}
+		return result
+	}
+	setDefault := func(path string, value bool, session auth.Session, want int) *httptest.ResponseRecorder {
+		t.Helper()
+		rec := printPresetRequest(t, "PUT", path, `{"value":`+strconv.FormatBool(value)+`}`, session)
+		if rec.Code != want {
+			t.Fatalf("PUT %s %t as %s: got %d, want %d: %s", path, value, session.Username, rec.Code, want, rec.Body)
+		}
+		return rec
+	}
+
+	first := create("A4 双面")
+	second := create("黑白")
+	if first.IsDefault || second.IsDefault {
+		t.Fatalf("new presets marked default: %+v %+v", first, second)
+	}
+	firstPath := "/print-presets/" + strconv.FormatInt(first.ID, 10) + "/default"
+	secondPath := "/print-presets/" + strconv.FormatInt(second.ID, 10) + "/default"
+
+	rec := setDefault(firstPath, true, owner, http.StatusOK)
+	var updated userPrintPresetResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &updated); err != nil {
+		t.Fatal(err)
+	}
+	if updated.ID != first.ID || !updated.IsDefault {
+		t.Fatalf("set default response: %+v", updated)
+	}
+	if got := defaults(owner); !got[first.ID] || got[second.ID] {
+		t.Fatalf("after first default: %v", got)
+	}
+
+	if rec := setDefault(secondPath, true, owner, http.StatusOK); !strings.Contains(rec.Body.String(), `"isDefault":true`) {
+		t.Fatalf("switch default response: %s", rec.Body)
+	}
+	if got := defaults(owner); got[first.ID] || !got[second.ID] {
+		t.Fatalf("after switching default: %v", got)
+	}
+
+	rec = setDefault(secondPath, false, owner, http.StatusOK)
+	if err := json.Unmarshal(rec.Body.Bytes(), &updated); err != nil {
+		t.Fatal(err)
+	}
+	if updated.ID != second.ID || updated.IsDefault {
+		t.Fatalf("clear default response: %+v", updated)
+	}
+	if got := defaults(owner); got[first.ID] || got[second.ID] {
+		t.Fatalf("after clearing default: %v", got)
+	}
+
+	var other store.User
+	var otherPreset store.PrintPreset
+	if err := s.WithTx(context.Background(), false, func(tx *sql.Tx) error {
+		var err error
+		other, err = store.CreateUser(context.Background(), tx, store.CreateUserInput{Username: "other", PasswordHash: "unused", Role: store.RoleUser})
+		if err != nil {
+			return err
+		}
+		otherPreset, err = store.CreatePrintPreset(context.Background(), tx, other.ID, "别人的预置", "{}")
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	stranger := auth.Session{UserID: other.ID, Username: other.Username, Role: other.Role}
+	otherPath := "/print-presets/" + strconv.FormatInt(otherPreset.ID, 10) + "/default"
+	setDefault(otherPath, true, owner, http.StatusNotFound)
+	setDefault(otherPath, false, owner, http.StatusNotFound)
+	setDefault(firstPath, true, stranger, http.StatusNotFound)
+	setDefault(otherPath, false, stranger, http.StatusOK)
+
+	guest := auth.Session{UserID: user.ID, Username: guestUsername, Role: store.RoleUser}
+	setDefault(firstPath, true, guest, http.StatusForbidden)
+
+	for _, body := range []string{`{}`, `{"value":"true"}`, `not-json`} {
+		if rec := printPresetRequest(t, "PUT", firstPath, body, owner); rec.Code != http.StatusBadRequest {
+			t.Fatalf("invalid body %s: %d %s", body, rec.Code, rec.Body)
+		}
+	}
+	if got := defaults(owner); got[first.ID] || got[second.ID] {
+		t.Fatalf("failed requests changed defaults: %v", got)
 	}
 }
 

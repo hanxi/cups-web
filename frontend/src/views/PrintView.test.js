@@ -33,6 +33,47 @@ function setupPrintView(component, props = {}, settlePreview = true) {
   return state
 }
 
+function createPrintDefaultsHarness() {
+  const { descriptor } = parse(readFileSync(new URL('./PrintView.vue', import.meta.url), 'utf8'))
+  const script = compileScript(descriptor, { id: 'print-defaults-view-test' }).content
+  const storage = new Map()
+  const browser = { localStorage: { getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value) } }
+  const mounted = []
+  const harness = { storage, browser, myPresets: [], siteDefault: null, mounted }
+  const component = runInNewContext(script.replace(/^import .*$/gm, '').replace('export default', 'const component =') + '\ncomponent', {
+    capabilities: { nativeConversion: true },
+    ref, computed, watch, nextTick, onMounted: fn => mounted.push(fn), onUnmounted: () => {},
+    useI18n: () => i18n.global,
+    readPreference: () => null, writePreference: () => {}, translateError: value => value, jobStateText: () => '', printerChoiceLabel: choice => choice?.label || '',
+    File, Blob, FormData, URL, AbortController, setTimeout, clearTimeout, setInterval: () => 0, clearInterval: () => {},
+    appendPhotoUploads, isPhotoFile,
+    ...printSettings,
+    readLastPrintSettings: () => printSettings.readLastPrintSettings(browser),
+    writeLastPrintSettings: value => printSettings.writeLastPrintSettings(value, browser),
+    useToast: () => ({ add: () => {} }),
+    apiFetch: async url => {
+      if (url === '/api/printers') return { ok: true, json: async () => [{ uri: 'ipp://h/printers/a' }, { uri: 'ipp://h/printers/b' }] }
+      if (url === '/api/print-default') return { ok: true, json: async () => ({ preset: harness.siteDefault }) }
+      if (url === '/api/print-presets') return { ok: true, json: async () => harness.myPresets }
+      if (url === '/api/print-records') return { ok: true, json: async () => [] }
+      if (url.startsWith('/api/printer-info')) return { ok: true, json: async () => ({ mediaSourceSupported: ['tray-1'] }) }
+      return { ok: true, json: async () => ({ ok: true, pages: 1, jobId: '1' }) }
+    },
+    readError: async () => 'error', isOfficeFile: () => false, isOFDFile: () => false,
+    watermarkPDFLocally: async input => input,
+    paperDimensions: () => ({ width: 210, height: 297 }),
+    formatFileSize: () => '', printerLabel: () => '', printerDescription: () => '',
+    ...printComponentStubs
+  })
+  harness.create = (username = 'alice') => {
+    mounted.length = 0
+    const scope = effectScope()
+    const state = scope.run(() => setupPrintView(component, { session: { username } }))
+    return { state, scope }
+  }
+  return harness
+}
+
 test('single, combined and batch photos submit originals even when a PDF preview exists', async () => {
   const { descriptor } = parse(readFileSync(new URL('./PrintView.vue', import.meta.url), 'utf8'))
   const script = compileScript(descriptor, { id: 'photo-print-view-test' }).content
@@ -225,6 +266,7 @@ test('print settings are remembered after printing and restored per printer (iss
     driverOptions: { pageSize }
   }
   siteDefault = { id: 1, name: 'Office', settings: sharedSettings }
+  storage.clear()
   const guest = create('guest')
   try {
     await mounted[0]()
@@ -246,7 +288,7 @@ test('print settings are remembered after printing and restored per printer (iss
 
     s.switchMode('invoice')
     assert.equal(s.printer.value, 'ipp://h/printers/a')
-    assert.equal(s.copies.value, 2)
+    assert.equal(s.copies.value, 1)
     assert.equal(s.watermarkText.value, '')
     s.switchMode('standard')
     assert.equal(s.printer.value, sharedSettings.printerUri)
@@ -262,6 +304,7 @@ test('print settings are remembered after printing and restored per printer (iss
   }
 
   siteDefault = { ...siteDefault, settings: { ...sharedSettings, printerUri: 'ipp://h/printers/missing' } }
+  storage.clear()
   const missingQueue = create()
   try {
     await mounted[0]()
@@ -271,6 +314,99 @@ test('print settings are remembered after printing and restored per printer (iss
     assert.equal(JSON.stringify(missingQueue.state.driverOptions.value), '{}')
   } finally {
     missingQueue.scope.stop()
+  }
+})
+
+test('opening the print page prefers the browser settings over personal and site defaults', async () => {
+  const harness = createPrintDefaultsHarness()
+  harness.myPresets = [{
+    id: 11, name: 'Mine', isDefault: true,
+    settings: { printerUri: 'ipp://h/printers/b', copies: 5, isColor: false, watermarkText: 'Mine' }
+  }]
+  harness.siteDefault = {
+    id: 22, name: 'Site',
+    settings: { printerUri: 'ipp://h/printers/b', copies: 3, isColor: false, watermarkText: 'Site' }
+  }
+  printSettings.writeLastPrintSettings({ printerUri: 'ipp://h/printers/a', copies: 7, isColor: false }, harness.browser)
+  const { state, scope } = harness.create()
+  try {
+    await harness.mounted[0]()
+    assert.equal(state.copies.value, 7)
+    assert.equal(state.printer.value, 'ipp://h/printers/a')
+    assert.equal(state.watermarkText.value, '')
+  } finally {
+    scope.stop()
+  }
+})
+
+test('opening the print page uses my default, then the site default', async () => {
+  const harness = createPrintDefaultsHarness()
+  harness.myPresets = [{
+    id: 11, name: 'Mine', isDefault: true,
+    settings: { printerUri: 'ipp://h/printers/b', copies: 5, isColor: false, watermarkText: 'Mine' }
+  }]
+  harness.siteDefault = {
+    id: 22, name: 'Site',
+    settings: { printerUri: 'ipp://h/printers/b', copies: 3, isColor: false, watermarkText: 'Site' }
+  }
+  const first = harness.create()
+  try {
+    await harness.mounted[0]()
+    assert.equal(first.state.copies.value, 5)
+    assert.equal(first.state.printer.value, 'ipp://h/printers/b')
+    assert.equal(first.state.watermarkText.value, 'Mine')
+  } finally {
+    first.scope.stop()
+  }
+
+  harness.myPresets = [{ ...harness.myPresets[0], isDefault: false }]
+  const second = harness.create()
+  try {
+    await harness.mounted[0]()
+    assert.equal(second.state.copies.value, 3)
+    assert.equal(second.state.printer.value, 'ipp://h/printers/b')
+    assert.equal(second.state.watermarkText.value, 'Site')
+  } finally {
+    second.scope.stop()
+  }
+})
+
+test('restoring default settings follows my default, the site default, then factory defaults', async () => {
+  const harness = createPrintDefaultsHarness()
+  harness.myPresets = [{
+    id: 11, name: 'Mine', isDefault: true,
+    settings: { printerUri: 'ipp://h/printers/b', copies: 5, isColor: false, watermarkText: 'Mine' }
+  }]
+  harness.siteDefault = {
+    id: 22, name: 'Site',
+    settings: { printerUri: 'ipp://h/printers/b', copies: 3, isColor: false, watermarkText: 'Site' }
+  }
+  printSettings.writeLastPrintSettings({ printerUri: 'ipp://h/printers/a', copies: 7, isColor: true }, harness.browser)
+  const { state, scope } = harness.create()
+  try {
+    await harness.mounted[0]()
+    assert.equal(state.copies.value, 7)
+    state.pageRange.value = '2-3'
+    state.resetPrintSettings()
+    assert.equal(state.pageRange.value, '')
+    assert.equal(state.copies.value, 5)
+    assert.equal(state.printer.value, 'ipp://h/printers/b')
+    assert.equal(state.watermarkText.value, 'Mine')
+
+    harness.myPresets = []
+    await state.loadMyDefaultPreset()
+    state.resetPrintSettings()
+    assert.equal(state.copies.value, 3)
+    assert.equal(state.watermarkText.value, 'Site')
+
+    harness.siteDefault = null
+    await state.loadDefaultPreset()
+    state.resetPrintSettings()
+    assert.equal(state.copies.value, 1)
+    assert.equal(state.isColor.value, true)
+    assert.equal(state.watermarkText.value, '')
+  } finally {
+    scope.stop()
   }
 })
 
