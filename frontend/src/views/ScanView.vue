@@ -360,6 +360,35 @@ let pollTimer = null
 // 刷新恢复:把当前未结束的 jobId 存本地,刷新后自动续接轮询。
 const ACTIVE_SCAN_JOB_KEY = 'scan_active_job_id'
 
+// 上次扫描设置:按设备名各存一条,提交成功后写入,打开设备选项后按当前能力过滤填入。
+const SCAN_SETTINGS_KEY_PREFIX = 'scan_settings_last:'
+
+function scanSettingsKey(device) {
+  return `${SCAN_SETTINGS_KEY_PREFIX}${device}`
+}
+
+function readRememberedScanSettings(device) {
+  if (!device) return null
+  try {
+    const raw = localStorage.getItem(scanSettingsKey(device))
+    if (!raw) return null
+    const parsed = JSON.parse(raw)
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : null
+  } catch (e) {
+    // 本地存储不可用或内容损坏时按没有记住处理。
+    return null
+  }
+}
+
+function rememberScanSettings(device, settings) {
+  if (!device) return
+  try {
+    localStorage.setItem(scanSettingsKey(device), JSON.stringify(settings))
+  } catch (e) {
+    // 本地存储不可用时不影响本次扫描。
+  }
+}
+
 const form = ref({
   device: '',
   mode: 'Color',
@@ -624,6 +653,62 @@ function levelPayload(key) {
   return value
 }
 
+// 恢复的亮度/对比度也要符合设备当前上报的范围或枚举;不合法时返回 null。
+function rememberedLevelValue(option, value) {
+  if (value === null || value === undefined || value === '') return null
+  if (option.type === 'range') {
+    const num = Number(value)
+    return Number.isInteger(num) && num >= option.min && num <= option.max ? num : null
+  }
+  if (option.type === 'list') {
+    const text = String(value)
+    return option.values.map(String).includes(text) ? text : null
+  }
+  return null
+}
+
+// 设备选项及其默认值处理完后调用:只填设备当前支持的值,其余保持默认。
+function applyRememberedScanSettings(device) {
+  const saved = readRememberedScanSettings(device)
+  if (!saved) return
+  // 模式只填设备上报列表里的值;设备不上报模式时保留当前回落结果。
+  if (typeof saved.mode === 'string' && deviceModeValues.value?.includes(saved.mode)) {
+    form.value.mode = saved.mode
+  }
+  // 分辨率在档位里直接选;不在档位里但落在 50..4800 的整数按自定义值填。
+  if (typeof saved.resolution === 'string' || typeof saved.resolution === 'number') {
+    const resolution = String(saved.resolution)
+    const resolutionValues = (deviceResolutionItems.value || DEFAULT_RESOLUTION_ITEMS.value).map(item => item.value)
+    if (resolutionValues.includes(resolution)) {
+      form.value.resolution = resolution
+    } else if (/^\d+$/.test(resolution)) {
+      const num = Number(resolution)
+      if (Number.isInteger(num) && num >= 50 && num <= 4800) {
+        form.value.resolution = 'custom'
+        customResolution.value = resolution
+      }
+    }
+  }
+  // 来源只填设备上报列表里的值。
+  if (typeof saved.source === 'string' && deviceSources.value.includes(saved.source)) {
+    form.value.source = saved.source
+  }
+  // 亮度/对比度:设备上报了这一项且值在范围内才填。
+  for (const key of ['brightness', 'contrast']) {
+    const option = advancedOptions.value[key]
+    if (!option) continue
+    const value = rememberedLevelValue(option, saved[key])
+    if (value !== null) form.value[key] = value
+  }
+  // 格式按来源过滤后的可选项填,逐页确认直接恢复。
+  if (typeof saved.format === 'string' && formatItems.value.some(item => item.value === saved.format)) {
+    form.value.format = saved.format
+  }
+  if (typeof saved.manualPages === 'boolean') {
+    form.value.manualPages = saved.manualPages
+  }
+}
+
 let optionsRequest = 0
 async function loadOptions(device) {
   const request = ++optionsRequest
@@ -705,6 +790,7 @@ async function loadOptions(device) {
       const option = advancedOptions.value[key]
       form.value[key] = option ? option.default : null
     }
+    applyRememberedScanSettings(device)
   } catch (e) {
     // 获取失败时保留默认选项。
   } finally {
@@ -746,14 +832,25 @@ async function startScan() {
   }
   starting.value = true
   try {
-    const payload = {
+    // 记住的是这次提交的表单值;请求期间换设备或改表单也不会写到别的设备上。
+    const submitted = {
       device: form.value.device,
       mode: form.value.mode,
       resolution,
       source: form.value.source,
-      pages,
       format: form.value.format,
-      manual: form.value.format === 'pdf' && form.value.manualPages && !sourceIsAdf.value,
+      manualPages: !!form.value.manualPages,
+      brightness: form.value.brightness,
+      contrast: form.value.contrast
+    }
+    const payload = {
+      device: submitted.device,
+      mode: submitted.mode,
+      resolution: submitted.resolution,
+      source: submitted.source,
+      pages,
+      format: submitted.format,
+      manual: submitted.format === 'pdf' && submitted.manualPages && !sourceIsAdf.value,
       filename: form.value.filename
     }
     // 亮度/对比度与设备默认值相同时不传,由设备保持默认;不然带整数。
@@ -769,6 +866,11 @@ async function startScan() {
       const msg = await readError(resp)
       if (resp.status === 409) throw new Error(t('ui.scan_device_busy'))
       throw new Error(msg)
+    }
+    // 只有服务端接受任务(HTTP 202)才记住这次设置。
+    if (resp.status === 202) {
+      const { device: scanDevice, ...settings } = submitted
+      rememberScanSettings(scanDevice, settings)
     }
     const data = await resp.json()
     // 立即建立本地占位视图,轮询会补齐真正的 status / log。
