@@ -29,6 +29,10 @@ curl --fail-with-body -H "Authorization: Bearer $CUPS_WEB_API_KEY" \
   "$CUPS_WEB_URL/api/print-presets"
 ```
 
+## Personal default
+
+Each preset returned by `GET /api/print-presets` includes `isDefault`. Use `PUT /api/print-presets/{id}/default` to set the current account's default: send `{"value":true}` to make the preset your default or `{"value":false}` to clear it. An account has at most one personal default. A preset owned by another account returns `404`, guest accounts return `403`, and a successful request returns the updated preset. When the print page opens, the form uses the browser's last settings, then your default, then the site default, then the factory defaults. **Restore default settings** uses your default, then the site default, then the factory defaults. The administrator's site default and your default are independent.
+
 ## Submit a print job
 
 ### Use the preset's printer and settings

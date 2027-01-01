@@ -41,6 +41,13 @@ type printPresetResponse struct {
 	UpdatedAt string          `json:"updatedAt"`
 }
 
+// userPrintPresetResponse 是用户自己的预置列表响应；isDefault 只属于账号自己。
+// 全站默认沿用 printPresetResponse，避免把管理员的个人默认状态混进全站默认接口。
+type userPrintPresetResponse struct {
+	printPresetResponse
+	IsDefault bool `json:"isDefault"`
+}
+
 type printPresetPayload struct {
 	Name     *string         `json:"name"`
 	Settings json.RawMessage `json:"settings"`
@@ -107,9 +114,9 @@ func printPresetListHandler(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusInternalServerError, "failed to list print presets")
 		return
 	}
-	resp := make([]printPresetResponse, 0, len(presets))
+	resp := make([]userPrintPresetResponse, 0, len(presets))
 	for _, p := range presets {
-		resp = append(resp, mapPrintPreset(p))
+		resp = append(resp, mapUserPrintPreset(p))
 	}
 	writeJSON(w, resp)
 }
@@ -159,7 +166,7 @@ func printPresetCreateHandler(w http.ResponseWriter, r *http.Request) {
 	if writePrintPresetTxError(w, err, "failed to create print preset") {
 		return
 	}
-	writeJSON(w, mapPrintPreset(created))
+	writeJSON(w, mapUserPrintPreset(created))
 }
 
 // printPresetUpdateHandler 支持只改名、只覆盖参数或两者同时修改。
@@ -219,7 +226,37 @@ func printPresetUpdateHandler(w http.ResponseWriter, r *http.Request) {
 	if writePrintPresetTxError(w, err, "failed to update print preset") {
 		return
 	}
-	writeJSON(w, mapPrintPreset(updated))
+	writeJSON(w, mapUserPrintPreset(updated))
+}
+
+func printPresetDefaultHandler(w http.ResponseWriter, r *http.Request) {
+	sess, ok := printPresetSession(w, r)
+	if !ok {
+		return
+	}
+	id, err := strconv.ParseInt(mux.Vars(r)["id"], 10, 64)
+	if err != nil {
+		writeJSONError(w, http.StatusBadRequest, "invalid id")
+		return
+	}
+	var payload struct {
+		Value *bool `json:"value"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024)).Decode(&payload); err != nil || payload.Value == nil {
+		writeJSONError(w, http.StatusBadRequest, "invalid payload")
+		return
+	}
+
+	var updated store.PrintPreset
+	err = appStore.WithTx(r.Context(), false, func(tx *sql.Tx) error {
+		var err error
+		updated, err = store.SetPrintPresetDefault(r.Context(), tx, id, sess.UserID, *payload.Value)
+		return err
+	})
+	if writePrintPresetTxError(w, err, "failed to set print preset default") {
+		return
+	}
+	writeJSON(w, mapUserPrintPreset(updated))
 }
 
 func printPresetDeleteHandler(w http.ResponseWriter, r *http.Request) {
@@ -266,5 +303,12 @@ func mapPrintPreset(p store.PrintPreset) printPresetResponse {
 		Settings:  json.RawMessage(p.SettingsJSON),
 		CreatedAt: p.CreatedAt,
 		UpdatedAt: p.UpdatedAt,
+	}
+}
+
+func mapUserPrintPreset(p store.PrintPreset) userPrintPresetResponse {
+	return userPrintPresetResponse{
+		printPresetResponse: mapPrintPreset(p),
+		IsDefault:           p.IsDefault,
 	}
 }

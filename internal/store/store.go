@@ -203,6 +203,7 @@ func (s *Store) migrate(ctx context.Context) error {
 			settings_json TEXT NOT NULL,
 			created_at TEXT NOT NULL,
 			updated_at TEXT NOT NULL,
+			is_default INTEGER NOT NULL DEFAULT 0,
 			UNIQUE(user_id, name),
 			FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
 		)`,
@@ -314,6 +315,11 @@ func (s *Store) migrate(ctx context.Context) error {
 	// 逐页扫描请求的页数,存量记录默认 1;只作历史展示,不改变产物契约。
 	if err := addColumnIfMissing(ctx, s.DB, "scan_records", "pages INTEGER NOT NULL DEFAULT 1"); err != nil {
 		return fmt.Errorf("migrate: %w", err)
+	}
+
+	// 用户自己的默认预置：每个用户最多一条。
+	if err := addColumnIfMissing(ctx, s.DB, "print_presets", "is_default INTEGER NOT NULL DEFAULT 0"); err != nil {
+		return fmt.Errorf("migrate print presets: %w", err)
 	}
 
 	if _, err := s.DB.ExecContext(ctx, `INSERT OR IGNORE INTO settings(key, value) VALUES (?, ?)`,
