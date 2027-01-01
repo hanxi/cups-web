@@ -1,5 +1,7 @@
 # Printing and scanning
 
+Use the top bar to switch between printing, scanning and scheduled jobs when enabled. Open the account menu for administration and sign-out. After adding or removing a CUPS queue, select **Refresh** on the print page to update the list immediately.
+
 ## Print selected pages
 
 1. Choose a printer and upload a PDF, image, Office file, OFD document or text file. For your [first print](quick-start.md), try a one-page PDF.
@@ -22,6 +24,8 @@ Create a schedule for one file or a photo queue. Set the time in the server’s 
 Add up to 100 JPG, PNG or GIF images. Drag to reorder, then choose daily, weekly or monthly printing. Setting **Photos per run** to 3 and copies to 2 submits three jobs for six copies in total. A looping queue wraps to the first photo. Create a new schedule to change photos or their order.
 
 ## Scan a multipage PDF
+
+The device list groups available scanners first. If you already selected a device, background checks keep your selection. If it becomes unavailable, check the connection and select **Refresh devices**, or choose another scanner.
 
 Select a device, resolution and PDF output. For a single image, choose PNG or JPEG.
 

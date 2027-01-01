@@ -32,11 +32,11 @@
           <div class="flex gap-2 items-center">
             <USelect
               v-model="form.device"
-              :items="deviceItems"
+              :items="deviceGroups"
               value-key="value"
               label-key="label"
               :placeholder="t('ui.refresh_the_device_list_first')"
-              class="flex-1"
+              class="min-w-0 flex-1"
               icon="i-lucide-scanner"
             >
               <template #item-trailing="{ item }">
@@ -45,13 +45,6 @@
                   :name="item.statusIcon"
                   class="w-3.5 h-3.5 animate-spin text-muted shrink-0"
                 />
-                <span
-                  v-else-if="item.statusLabel"
-                  class="text-xs shrink-0"
-                  :class="item.status === 'available' ? 'text-success' : 'text-error'"
-                >
-                  {{ item.statusLabel }}
-                </span>
               </template>
             </USelect>
             <UBadge
@@ -69,7 +62,7 @@
               <template v-else>{{ currentDeviceStatusLabel }}</template>
             </UBadge>
           </div>
-          <template #hint>
+          <template #help>
             <span v-if="!devices.length && !loadingDevices" class="text-warning"> {{ t('ui.no_devices_detected_check_that_the_scanner_is_on_and') }} </span>
             <span v-else-if="loadingDevices">{{ t('ui.checking') }}</span>
             <span v-else-if="currentDeviceUnavailable" class="text-error"> {{ t('ui.scan_device_unavailable_hint') }} </span>
@@ -78,10 +71,10 @@
 
         <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <UFormField :label="t('ui.mode')">
-            <USelect v-model="form.mode" :items="modeItems" value-key="value" label-key="label" />
+            <USelect class="w-full" v-model="form.mode" :items="modeItems" value-key="value" label-key="label" />
           </UFormField>
           <UFormField :label="t('ui.resolution_dpi')">
-            <USelect v-model="form.resolution" :items="resolutionSelectItems" value-key="value" label-key="label" />
+            <USelect class="w-full" v-model="form.resolution" :items="resolutionSelectItems" value-key="value" label-key="label" />
             <UInput
               v-if="form.resolution === 'custom'"
               v-model="customResolution"
@@ -89,17 +82,17 @@
               :min="50"
               :max="4800"
               placeholder="50 - 4800"
-              class="mt-2"
+              class="mt-2 w-full"
             />
           </UFormField>
           <UFormField :label="t('ui.output_format')">
-            <USelect v-model="form.format" :items="formatItems" value-key="value" label-key="label" />
+            <USelect class="w-full" v-model="form.format" :items="formatItems" value-key="value" label-key="label" />
           </UFormField>
         </div>
 
         <UFormField v-if="sourceItems.length > 1" :label="t('ui.source')">
-          <USelect v-model="form.source" :items="sourceItems" value-key="value" label-key="label" />
-          <template #hint>{{ t('ui.single_page_scanning_adf_and_duplex_are_not_supported_yet') }}</template>
+          <USelect class="w-full" v-model="form.source" :items="sourceItems" value-key="value" label-key="label" />
+          <template #help>{{ t('ui.single_page_scanning_adf_and_duplex_are_not_supported_yet') }}</template>
         </UFormField>
 
         <UFormField v-if="form.format === 'pdf' && !sourceIsAdf" :label="t('ui.scan_mode')">
@@ -492,15 +485,26 @@ const scanDeviceStatusColor = (status) => ({
   checking: 'neutral'
 }[status] || 'neutral')
 
-const deviceItems = computed(() =>
-  devices.value.map((d) => ({
-    value: d.name,
-    label: d.model ? `${d.vendor || ''} ${d.model}`.trim() + ` — ${d.name}` : d.name,
-    status: d.status || '',
-    statusLabel: scanDeviceStatusLabel(d.status),
-    statusIcon: scanDeviceStatusIcon(d.status)
-  }))
-)
+const deviceGroups = computed(() => {
+  const groups = new Map([
+    ['available', []], ['checking', []], ['unknown', []], ['unavailable', []]
+  ])
+  for (const d of devices.value) {
+    const items = groups.get(d.status) ?? groups.get('unknown')
+    items.push({
+      value: d.name,
+      label: d.model ? `${d.vendor || ''} ${d.model}`.trim() + ` — ${d.name}` : d.name,
+      statusIcon: scanDeviceStatusIcon(d.status)
+    })
+  }
+  const result = []
+  for (const [status, items] of groups) {
+    if (!items.length) continue
+    const title = scanDeviceStatusLabel(status) || t(status === 'checking' ? 'ui.checking' : 'ui.unknown')
+    result.push([{ type: 'label', label: `${title} (${items.length})` }, ...items])
+  }
+  return result
+})
 
 const currentDevice = computed(() => devices.value.find(d => d.name === form.value.device) || null)
 const currentDeviceStatus = computed(() => currentDevice.value?.status || '')
@@ -594,7 +598,7 @@ async function fetchScanDevices(force) {
 function applyScanDevices(list) {
   devices.value = list
   if (!devices.value.some(d => d.name === form.value.device)) {
-    form.value.device = devices.value[0]?.name || ''
+    form.value.device = (list.find(d => d.status === 'available') ?? list.find(d => d.status !== 'unavailable') ?? list[0])?.name || ''
     return true
   }
   return false

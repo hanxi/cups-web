@@ -2341,13 +2341,11 @@ function clearPrinterOptions() {
   if (paperSize.value.startsWith('custom:')) paperSize.value = 'A4'
 }
 
-// 加载打印机列表(issue #50)。silent=true 时不弹 toast,专供 refreshAll 使用;
-// 若当前选中的打印机在最新列表里仍然存在就保留,否则回退到列表第一台。
-async function loadPrinters(silent = false) {
+async function loadPrinters(force = false) {
   try {
-    const resp = await apiFetch('/api/printers', {}, () => emit('logout'))
+    const resp = await apiFetch(force ? '/api/printers?force=1' : '/api/printers', {}, () => emit('logout'))
     if (!resp.ok) {
-      if (!silent && resp.status !== 401) {
+      if (resp.status !== 401) {
         toast.add({ title: t('ui.could_not_load_printers'), description: await readError(resp), color: 'error' })
       }
       return
@@ -2368,9 +2366,7 @@ async function loadPrinters(silent = false) {
       printer.value = list[0]?.uri ?? ''
     }
   } catch (e) {
-    if (!silent) {
-      toast.add({ title: t('ui.could_not_load_printers'), description: e.message, color: 'error' })
-    }
+    toast.add({ title: t('ui.could_not_load_printers'), description: e.message, color: 'error' })
   }
 }
 

@@ -554,16 +554,12 @@ test('start scan is disabled for the selected unavailable device (7.2-8)', async
   assert.equal(state.currentDeviceStatusLabel.value, i18n.global.t('ui.scan_device_status_unavailable'))
   assert.equal(state.currentDeviceStatusIcon.value, '')
   assert.equal(state.currentDeviceStatusVisible.value, true)
-  assert.equal(state.deviceItems.value[0].statusLabel, i18n.global.t('ui.scan_device_status_unavailable'))
-  assert.equal(state.deviceItems.value[0].statusIcon, '')
 
   form.device = 'B'
   requests[1].resolve(options(['Flatbed'], '300'))
   await ready()
   assert.equal(state.currentDeviceUnavailable.value, false)
   assert.equal(state.startDisabled.value, false)
-  assert.equal(state.deviceItems.value[1].statusLabel, i18n.global.t('ui.scan_device_status_available'))
-  assert.equal(state.deviceItems.value[1].statusIcon, '')
 })
 
 test('checking devices show a loading icon instead of text (7.2)', async t => {
@@ -578,15 +574,13 @@ test('checking devices show a loading icon instead of text (7.2)', async t => {
   requests[0].resolve(options(['Flatbed'], '300'))
   await ready()
 
-  const items = state.deviceItems.value
-  // 多台同时在检查时，每台各自的条目都带加载图标，且不显示文字。
-  assert.equal(items[0].statusIcon, 'i-lucide-loader-circle')
-  assert.equal(items[0].statusLabel, '')
-  assert.equal(items[1].statusIcon, 'i-lucide-loader-circle')
-  assert.equal(items[1].statusLabel, '')
-  assert.equal(items[2].statusIcon, '')
-  assert.equal(items[2].statusLabel, i18n.global.t('ui.scan_device_status_available'))
-  assert.equal(items[3].statusLabel, i18n.global.t('ui.scan_device_status_unavailable'))
+  const groups = state.deviceGroups.value
+  assert.deepEqual(Array.from(groups, g => Array.from(g.slice(1), item => item.value)), [['C'], ['A', 'B'], ['D']])
+  assert.equal(groups[0][0].label, i18n.global.t('ui.scan_device_status_available') + ' (1)')
+  assert.equal(groups[1][0].type, 'label')
+  assert.equal(groups[1][1].statusIcon, 'i-lucide-loader-circle')
+  assert.equal(groups[1][2].statusIcon, 'i-lucide-loader-circle')
+  assert.equal(groups[2][0].label, i18n.global.t('ui.scan_device_status_unavailable') + ' (1)')
 
   // 当前选中设备的徽标同样用加载图标，而不是「正在检查」文字。
   assert.equal(state.currentDeviceStatus.value, 'checking')
@@ -651,4 +645,14 @@ test('device polling stops while hidden and resumes when visible (7.2-8)', async
   intervals.tick()
   await ready()
   assert.equal(deviceRequests.length, 4)
+})
+
+test('initial selection prefers available scanners and regrouping preserves selection', t => {
+  const { state, form } = scanner(t)
+  state.applyScanDevices([{ name: 'A', status: 'unavailable' }, { name: 'B' }, { name: 'C', status: 'available' }])
+  assert.equal(form.device, 'C')
+  assert.equal(state.deviceGroups.value[1][1].value, 'B')
+  state.applyScanDevices([{ name: 'A', status: 'available' }, { name: 'C', status: 'unavailable' }])
+  assert.equal(form.device, 'C')
+  assert.equal(state.startDisabled.value, true)
 })

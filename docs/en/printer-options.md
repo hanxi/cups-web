@@ -2,6 +2,10 @@
 
 Standard printing, reprints, and scheduled jobs share driver-provided paper sizes, media types, and print quality controls. For a CUPS queue, the application first reads `/printers/<queue>.ppd` over the existing secure HTTP or Unix socket connection. When the PPD or a category is unavailable, it queries standard IPP capabilities. The UI shows the reason when discovery fails and offers **Refresh options** to retry.
 
+## Printer list
+
+`GET /api/printers` caches successful results for 30 seconds. Concurrent requests share one CUPS query. The print page’s refresh button uses `?force=1` to bypass the cache. A failed refresh returns an error and leaves the previous expiry unchanged.
+
 ## Capabilities Endpoint
 
 `GET /api/printer-options?uri=<queue-uri>` uses existing browser session or API key authentication. Its 60-second cache holds up to 64 targets. `force=1` bypasses the cache, and a failed query preserves any existing entry.

@@ -4,7 +4,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"flag"
 	"fmt"
 	"io"
@@ -154,23 +153,14 @@ func main() {
 	protected.Use(middleware.ValidateCSRF)
 	protected.HandleFunc("/document-component/ensure", component.ensure).Methods("POST")
 	protected.HandleFunc("/me", MeHandler).Methods("GET")
-	protected.HandleFunc("/printers", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-
-		cupsHost := os.Getenv("CUPS_HOST")
-		if cupsHost == "" {
-			cupsHost = "localhost"
-		}
-
-		printers, err := ipp.ListPrinters(cupsHost)
-		if err != nil {
-			log.Printf("[printers] list failed: %v", err)
-			http.Error(w, "failed to list printers", http.StatusInternalServerError)
-			return
-		}
-
-		json.NewEncoder(w).Encode(printers)
-	}).Methods("GET")
+	cupsHost := os.Getenv("CUPS_HOST")
+	if cupsHost == "" {
+		cupsHost = "localhost"
+	}
+	printerList := &printerListCache{load: func() ([]ipp.Printer, error) {
+		return ipp.ListPrinters(cupsHost)
+	}}
+	protected.HandleFunc("/printers", printerList.serve).Methods("GET")
 	protected.HandleFunc("/print", printHandler).Methods("POST")
 	protected.HandleFunc("/convert", serverDocumentFeature(convertHandler)).Methods("POST")
 	protected.HandleFunc("/compose", serverDocumentFeature(composeHandler)).Methods("POST")

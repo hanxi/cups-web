@@ -4,78 +4,34 @@
       <UIcon name="i-lucide-loader-circle" class="w-8 h-8 animate-spin text-primary" />
     </div>
     <div v-else class="grid grid-rows-[auto_1fr_auto] min-h-screen w-full bg-default">
-      <header class="flex flex-wrap items-center justify-between gap-2 px-4 sm:px-6 py-3 border-b border-default bg-default">
-        <div class="flex items-center gap-3 min-w-0">
-          <h1 class="text-xl font-bold shrink-0">{{ t('ui.cups_printing') }}</h1>
-          <span v-if="session" class="text-sm text-muted truncate">{{ session.username }}</span>
-        </div>
-        <div class="flex items-center gap-2">
-          <!-- 桌面端（sm+）：分段按钮 + 文字，一目了然 -->
+      <header class="flex flex-wrap items-center gap-x-4 gap-y-2 px-3 sm:px-6 py-2 border-b border-default bg-default">
+        <h1 class="min-w-0 flex-1 truncate text-lg font-bold lg:flex-none">{{ t('ui.cups_printing') }}</h1>
+        <nav
+          v-if="session"
+          :aria-label="t('language.navigation')"
+          class="order-last flex w-full flex-wrap gap-1 lg:order-none lg:w-auto"
+        >
+          <UButton
+            v-for="tab in primaryTabs"
+            :key="tab.path"
+            :to="tab.path"
+            :icon="tab.icon"
+            :color="route.path === tab.path ? 'primary' : 'neutral'"
+            :variant="route.path === tab.path ? 'soft' : 'ghost'"
+            class="min-h-10 flex-auto justify-center lg:flex-none"
+          >{{ t(tab.label) }}</UButton>
+        </nav>
+        <div class="ms-auto flex items-center gap-2">
           <LanguageSelect />
-          <div class="hidden sm:flex items-center gap-2">
-            <!-- 导航分段容器：与主 CTA 视觉区分。
-                 「打印 / 定时」对所有登录用户开放；「管理」按账号权限显示。 -->
-            <div
-              v-if="session"
-              class="flex items-center gap-0.5 p-0.5 rounded-lg bg-elevated/60 border border-default"
-            >
-              <UButton
-                :variant="route.path === '/print' ? 'soft' : 'ghost'"
-                :color="route.path === '/print' ? 'primary' : 'neutral'"
-                size="xs"
-                icon="i-lucide-file-text"
-                @click="router.push('/print')"
-              > {{ t('ui.print') }} </UButton>
-              <UButton
-                v-if="capabilities.scheduledPrinting"
-                :variant="route.path === '/scheduled' ? 'soft' : 'ghost'"
-                :color="route.path === '/scheduled' ? 'primary' : 'neutral'"
-                size="xs"
-                icon="i-lucide-calendar-clock"
-                @click="router.push('/scheduled')"
-              > {{ t('ui.schedules') }} </UButton>
-              <UButton
-                v-if="capabilities.scanning"
-                :variant="route.path === '/scan' ? 'soft' : 'ghost'"
-                :color="route.path === '/scan' ? 'primary' : 'neutral'"
-                size="xs"
-                icon="i-lucide-scan-line"
-                @click="router.push('/scan')"
-              > {{ t('ui.scan') }} </UButton>
-              <UButton
-                v-if="canManageKeys && authConfig.passkeyEnabled"
-                :variant="route.path === '/passkeys' ? 'soft' : 'ghost'"
-                :color="route.path === '/passkeys' ? 'primary' : 'neutral'"
-                size="xs"
-                icon="i-lucide-fingerprint"
-                @click="router.push('/passkeys')"
-              > {{ t('ui.passkeys') }} </UButton>
-              <UButton
-                v-if="managementTabs.length"
-                :variant="inManagement ? 'soft' : 'ghost'"
-                :color="inManagement ? 'primary' : 'neutral'"
-                size="xs"
-                icon="i-lucide-settings"
-                @click="router.push('/admin')"
-              > {{ t('ui.administration') }} </UButton>
-            </div>
+          <UDropdownMenu v-if="session" :items="menuItems" :content="{ align: 'end' }">
             <UButton
-              v-if="session"
               variant="ghost"
-              color="neutral"
-              size="xs"
-              icon="i-lucide-log-out"
-              @click="logout"
-            > {{ t('ui.sign_out') }} </UButton>
-          </div>
-          <!-- 移动端（<sm）：折叠为汉堡菜单，图标+文字，易点易读 -->
-          <UDropdownMenu
-            v-if="session"
-            :items="menuItems"
-            :content="{ align: 'end' }"
-            class="sm:hidden"
-          >
-            <UButton variant="ghost" color="neutral" size="sm" icon="i-lucide-menu" :aria-label="t('language.navigation')" square />
+              :color="inManagement || route.path === '/passkeys' ? 'primary' : 'neutral'"
+              icon="i-lucide-circle-user-round"
+              trailing-icon="i-lucide-chevron-down"
+              :aria-label="session.username"
+              class="min-h-10"
+            ><span class="max-w-32 truncate hidden sm:block">{{ session.username }}</span></UButton>
           </UDropdownMenu>
         </div>
       </header>
@@ -219,13 +175,15 @@ const managementTabs = computed(() => {
 })
 const inManagement = computed(() => managementTabs.value.some(tab => tab.name === route.name))
 
+const primaryTabs = computed(() => {
+  const tabs = [{ path: '/print', label: 'ui.print', icon: 'i-lucide-file-text' }]
+  if (capabilities.scanning) tabs.push({ path: '/scan', label: 'ui.scan', icon: 'i-lucide-scan-line' })
+  if (capabilities.scheduledPrinting) tabs.push({ path: '/scheduled', label: 'ui.schedules', icon: 'i-lucide-calendar-clock' })
+  return tabs
+})
+
 const menuItems = computed(() => {
-  const nav = []
-  if (session.value) {
-    nav.push({ label: t('ui.print'), icon: 'i-lucide-file-text', onSelect: () => router.push('/print') })
-    if (capabilities.scheduledPrinting) nav.push({ label: t('ui.schedules'), icon: 'i-lucide-calendar-clock', onSelect: () => router.push('/scheduled') })
-    if (capabilities.scanning) nav.push({ label: t('ui.scan'), icon: 'i-lucide-scan-line', onSelect: () => router.push('/scan') })
-  }
+  const nav = [{ type: 'label', label: session.value?.username }]
   if (canManageKeys.value && authConfig.passkeyEnabled) {
     nav.push({ label: t('ui.passkeys'), icon: 'i-lucide-fingerprint', onSelect: () => router.push('/passkeys') })
   }
@@ -233,7 +191,7 @@ const menuItems = computed(() => {
     nav.push({ label: t('ui.administration'), icon: 'i-lucide-settings', onSelect: () => router.push('/admin') })
   }
   const account = [{ label: t('ui.sign_out'), icon: 'i-lucide-log-out', onSelect: () => logout() }]
-  return nav.length ? [nav, account] : [account]
+  return [nav, account]
 })
 
 async function loadVersion() {
