@@ -49,3 +49,33 @@ func TestSharedDocumentFonts(t *testing.T) {
 		t.Fatalf("served font = %d, %s", response.Code, response.Header().Get("Content-Type"))
 	}
 }
+
+func TestSharedCollectionFace(t *testing.T) {
+	previous := fontDir
+	fontDir = t.TempDir()
+	t.Cleanup(func() { fontDir = previous })
+	t.Setenv("DOCX_SHARE_UPLOADED_FONTS", "true")
+	data := buildTTC(t, goregular.TTF, 2)
+	if err := os.WriteFile(filepath.Join(fontDir, "collection.ttc"), data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		face   string
+		status int
+	}{{"1", 200}, {"2", 404}, {"-1", 404}, {"x", 404}} {
+		req := httptest.NewRequest(http.MethodGet, "/api/document-fonts/collection.ttc?face="+tc.face, nil)
+		req = req.WithContext(auth.WithSession(req.Context(), auth.Session{Username: "alice"}))
+		req = mux.SetURLVars(req, map[string]string{"name": "collection.ttc"})
+		response := httptest.NewRecorder()
+		documentFontsHandler(response, req)
+		if response.Code != tc.status {
+			t.Fatalf("face %s: got %d", tc.face, response.Code)
+		}
+		if tc.status == 200 {
+			expected, err := extractFontFace(data, 1)
+			if err != nil || !bytes.Equal(response.Body.Bytes(), expected) {
+				t.Fatal("did not receive the selected standalone face")
+			}
+		}
+	}
+}

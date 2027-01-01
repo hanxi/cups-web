@@ -30,8 +30,9 @@ export async function convertOFDLocally(file, signal) {
 export async function convertOfficeLocally(file, format, signal, fontFiles = [], password = '') {
   const docxFonts = []
   if (['docx', 'odt', 'ods', 'odp'].includes(format)) {
-    if (fontFiles.reduce((size, font) => size + font.size, 0) > 16 * 1024 * 1024) {
-      throw new Error('Local document fonts exceed 16 MiB')
+    const limit = format === 'docx' ? 48 : 16
+    if (fontFiles.reduce((size, font) => size + font.size, 0) > limit * 1024 * 1024) {
+      throw new Error(`Local document fonts exceed ${limit} MiB`)
     }
     for (const font of fontFiles) {
       signal.throwIfAborted()
@@ -39,7 +40,7 @@ export async function convertOfficeLocally(file, format, signal, fontFiles = [],
     }
   }
   const result = await processDocument(file, { task: 'office', format, filename: file.name, password }, signal, docxFonts)
-  return { pdf: new Blob([result.data], { type: 'application/pdf' }), layoutChanged: result.layoutChanged === true }
+  return { pdf: new Blob([result.data], { type: 'application/pdf' }), layoutChanged: result.layoutChanged === true, missingFonts: result.missingFonts || [] }
 }
 
 export async function preparePDFLocally(file, mode, signal) {
@@ -106,7 +107,7 @@ export async function composeDocumentsLocally(files, mode, paper, includeLegacy,
     documents.push({ format, bytes, filename: file.name })
   }
   const result = await runDocumentWorker({ task: 'compose', files: documents, mode, paper }, documents.map(doc => doc.bytes), signal)
-  return { pdf: new Blob([result.data], { type: 'application/pdf' }), layoutChanged: result.layoutChanged === true }
+  return { pdf: new Blob([result.data], { type: 'application/pdf' }), layoutChanged: result.layoutChanged === true, missingFonts: result.missingFonts || [] }
 }
 
 async function processDocument(file, options, signal, docxFonts = []) {
@@ -129,7 +130,7 @@ async function runDocumentWorker(message, transfer, signal) {
       timeout = setTimeout(() => reject(new Error('Browser document processing timed out')), 60_000)
       signal.addEventListener('abort', cancel, { once: true })
       worker.onmessage = ({ data }) => {
-        if (data.error) reject(Object.assign(new Error(data.error), { code: data.code }))
+        if (data.error) reject(Object.assign(new Error(data.error), { code: data.code, missingGlyphs: data.missingGlyphs, missingFonts: data.missingFonts }))
         else resolve(data)
       }
       worker.onerror = (event) => {

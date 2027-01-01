@@ -22,9 +22,13 @@ OpenDocument 文本文档（ODT）、电子表格（ODS）和演示文稿（ODP�
 
 DOCX 表格完整指定了各列宽度，且未另设表格总宽度或布局方式时，转换器按原稿列宽排版。超出可用宽度的表格仍可缩小。打印跨页表格时，请在预览中核对单元格换行和重复表头的位置。
 
-原生 DOCX 转换先查 `FONTS_DIR` 中上传的字体，再查系统目录。按字族和样式匹配，缺少指定样式时尝试同族常规字重。只读取 TrueType 轮廓的 TTF 或 OTF，每次转换累计最多 24 MiB。Linux 查找 `/usr/local/share/fonts` 和 `/usr/share/fonts`，macOS 查找 `/Library/Fonts` 和 `/System/Library/Fonts`，Windows 查找 `%WINDIR%\Fonts`。
+原生 DOCX 转换先查 `FONTS_DIR` 中上传的字体，再查系统目录。按字族和样式匹配，缺少指定样式时尝试同族常规字重。只读取 TrueType 轮廓的 TTF 或 OTF，每次转换累计最多 48 MiB。Linux 查找 `/usr/local/share/fonts` 和 `/usr/share/fonts`，macOS 查找 `/Library/Fonts` 和 `/System/Library/Fonts`，Windows 查找 `%WINDIR%\Fonts`。
 
 浏览器转换 DOCX 时可选择本机字体文件。管理员开启 `DOCX_SHARE_UPLOADED_FONTS=true` 后，非访客登录用户还可使用上传的字体。服务端系统字体目录不对浏览器开放，其他格式不使用这份 DOCX 字体目录。`minimal_fonts` 构建由原生 Go 和浏览器共用一份 Noto Sans SC 常规字体兜底。缺少原字体时，粗体、斜体可能按常规字重显示，换行和分页也可能变化，请核对预览。需要跨设备保持版式时，可提交已嵌入字体的 PDF。缺失字体预检仍然生效。
+
+DOCX 预检会检查实际可用的字体。浏览器优先加载文档指定的字体，仍有缺字时才尝试其他已共享字体，并自动重试一次。浏览器不会为查找字体而发送缺失字符。原生转换也会检查上传和系统字体。若仍有缺字，转换接口在 `X-Missing-Glyphs` 中以 Base64 编码返回最多 32 个不同字符（UTF-8）。
+
+可在提示框里选择本地 TTF，或点击安装目录中的开源字体并重新转换。例如可用霞鹜新致宋补充“玕”，用 Noto Sans Symbols 2 补充“⭐”。外部下载需用户点击。未开启共享时，完整版可在确认上传原件后使用服务器转换。安装字体不会自动重新打印。补齐字符后，原文档指定的字体仍可能缺失，请核对替代字体下的版式。
 
 原生转换依次查找上传目录和系统目录中的常用中文常规字体，最后使用覆盖 9,566 个字符的 Noto Sans SC 子集（SIL OFL 1.1）。繁体字和生僻字可能需要另装字体。设置 `PRINT_FONT_PATH` 为服务器或容器内的 TrueType 字体绝对路径，可指定原生转换的系统兜底字体。修改后重启生效，文件无效时回退到内置字体。
 

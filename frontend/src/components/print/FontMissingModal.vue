@@ -11,14 +11,22 @@
               {{ t('ui.font_missing_title') }}
             </h3>
             <p class="text-sm text-muted mt-1 leading-relaxed">
-              {{ t('ui.font_missing_desc') }}
+              {{ missingGlyphs ? t('ui.font_missing_glyphs', { chars: missingGlyphs }) : t('ui.font_missing_desc') }}
             </p>
           </div>
         </div>
 
+        <div v-if="browser" class="space-y-2">
+          <p class="text-sm text-muted">{{ t('ui.font_browser_hint') }}</p>
+          <div class="flex flex-wrap gap-2">
+            <UButton variant="outline" @click="localInput.click()">{{ t('ui.font_local_retry') }}</UButton>
+            <input ref="localInput" hidden multiple type="file" accept=".ttf" @change="onLocal" />
+            <UButton v-if="allowServer" variant="outline" @click="emit('server')">{{ t('ui.font_server_retry') }}</UButton>
+          </div>
+        </div>
         <div v-if="rows.length" class="space-y-1.5">
           <div class="text-xs font-medium text-muted uppercase tracking-wider">
-            {{ t('ui.font_missing_list') }} ({{ rows.length }})
+            {{ t(missingGlyphs ? 'ui.font_candidates' : 'ui.font_missing_list') }} ({{ rows.length }})
           </div>
           <div class="max-h-64 overflow-y-auto rounded-md border border-default bg-elevated/50 p-2 space-y-1">
             <div
@@ -105,7 +113,7 @@
             class="justify-center"
             @click="onClose"
           >
-            {{ t('ui.font_missing_keep_substitute') }}
+            {{ t(browser && missingGlyphs ? 'ui.cancel' : 'ui.font_missing_keep_substitute') }}
           </UButton>
           <UButton
             color="primary"
@@ -130,13 +138,23 @@ import { apiFetch, readError } from '../../utils/api'
 const { t } = useI18n()
 
 const props = defineProps({
+  browser: Boolean,
+  allowServer: Boolean,
+  missingGlyphs: { type: String, default: '' },
   open: { type: Boolean, default: false },
   missingFonts: { type: Array, default: () => [] },
   // Retry means "run the conversion again now that fonts are installed".
   retryKey: { type: String, default: 'ui.font_missing_reconvert' }
 })
 
-const emit = defineEmits(['update:open', 'retry', 'cancel'])
+const emit = defineEmits(['update:open', 'retry', 'cancel', 'local', 'server'])
+
+const localInput = ref(null)
+function onLocal(event) {
+  const files = Array.from(event.target.files || [])
+  event.target.value = ''
+  if (files.length) emit('local', files)
+}
 
 const rows = ref([])
 const errorMessage = ref('')
@@ -151,7 +169,9 @@ function blankRow(font) {
 }
 
 async function loadSuggestions() {
-  const fonts = props.missingFonts.filter(Boolean)
+  const candidates = /\p{Script=Han}/u.test(props.missingGlyphs) ? ['LXGW Neo ZhiSong', 'LXGW WenKai'] : []
+  if (/\p{Symbol}/u.test(props.missingGlyphs)) candidates.push('Noto Sans Symbols 2')
+  const fonts = [...new Set([...candidates, ...props.missingFonts.filter(Boolean)])].slice(0, 256)
   rows.value = fonts.map(blankRow)
   errorMessage.value = ''
   uploadedNote.value = false
@@ -230,7 +250,7 @@ function onRetry() {
   emit('retry')
 }
 
-watch(() => [props.open, props.missingFonts], ([open]) => {
+watch(() => [props.open, props.missingFonts, props.missingGlyphs], ([open]) => {
   if (open) loadSuggestions()
 }, { immediate: true })
 </script>

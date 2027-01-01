@@ -62,7 +62,7 @@ test('mixed printing keeps local and catalog fonts separate from bundled substit
   }, [
     { families: ['calibri'], name: 'slides.ttf', size: 5 },
     { families: ['cambria'], name: 'body font.ttf', size: 5 },
-    { families: ['cambria'], name: 'oversize.ttf', size: 24 * 1024 * 1024 },
+    { families: ['cambria'], name: 'oversize.ttf', size: 48 * 1024 * 1024 },
   ])
   await load(bytes, [{ format: 'docx', bytes }, { format: 'pptx', bytes }], [bytes])
   assert.deepEqual(requests.filter(url => url.startsWith('./api/')), [
@@ -120,4 +120,32 @@ test('ODF uses the shared font catalog without mounting the DOCX runtime', async
   await load(bytes, ['odt', 'ods', 'odp'].map(format => ({ format, bytes })), [bytes])
   assert.deepEqual(requests, ['./api/document-fonts', './api/document-fonts/budget.ttf'])
   assert.equal(registered[0].length, 2)
+})
+
+test('DOCX only requests extra shared faces when glyphs are missing, without sending text', async () => {
+  const { load, requests, registered } = createWorker({
+    cupsWebMinimalFonts: true,
+    cupsWebOfficeFontPlan: () => ({ families: ['body'], substitutes: [] })
+  }, [
+    { families: ['body'], name: 'body.ttf', size: 5 },
+    { families: ['extra'], name: 'extra.ttc', face: 1, size: 5 },
+    { families: ['large'], name: 'large.ttf', size: 26 * 1024 * 1024 }
+  ])
+  const supplement = await load(bytes, [{ format: 'docx', bytes }])
+  assert.deepEqual(requests, ['./api/document-fonts', './api/document-fonts/body.ttf'])
+  assert.equal(await supplement(), true)
+  assert.deepEqual(requests.slice(2), ['./api/document-fonts/extra.ttc?face=1', './api/document-fonts/large.ttf'])
+  assert.equal(registered[2].length, 3)
+  assert.equal(await supplement(), false)
+})
+
+test('a DOCX without declared families can still use a supplemental face', async () => {
+  const { load, requests } = createWorker({
+    cupsWebMinimalFonts: true,
+    cupsWebOfficeFontPlan: () => ({ families: [], substitutes: [] })
+  }, [{ name: 'extra.ttf', size: 5 }])
+  const supplement = await load(bytes, [{ format: 'docx', bytes }])
+  assert.equal(requests.length, 0)
+  assert.equal(await supplement(), true)
+  assert.deepEqual(requests, ['./api/document-fonts', './api/document-fonts/extra.ttf'])
 })

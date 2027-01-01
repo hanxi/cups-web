@@ -93,6 +93,17 @@ var fontCatalog = []catalogFont{
 			"https://raw.githubusercontent.com/anthonyfok/fonts-wqy-microhei/master/wqy-microhei.ttc",
 		},
 	},
+	{
+		ID:          "noto-sans-symbols-2",
+		Name:        "Noto Sans Symbols 2",
+		Family:      "Noto Sans Symbols 2",
+		FileName:    "NotoSansSymbols2-Regular.ttf",
+		License:     "SIL OFL 1.1",
+		Homepage:    "https://github.com/notofonts/symbols",
+		SizeBytes:   1_233_128,
+		DownloadURL: "https://raw.githubusercontent.com/google/fonts/main/ofl/notosanssymbols2/NotoSansSymbols2-Regular.ttf",
+		sources:     []string{"https://raw.githubusercontent.com/google/fonts/main/ofl/notosanssymbols2/NotoSansSymbols2-Regular.ttf"},
+	},
 }
 
 // maxCatalogFontBytes bounds a download; catalog faces top out around 26 MB.
@@ -147,6 +158,9 @@ func catalogSubstitute(family string) (catalogFont, bool) {
 		return catalogFont{}, false
 	}
 	for _, entry := range fontCatalog {
+		if normalizeFontName(entry.Family) == normalized {
+			return entry, true
+		}
 		for _, substitute := range entry.Substitutes {
 			if normalizeFontName(substitute) == normalized {
 				return entry, true

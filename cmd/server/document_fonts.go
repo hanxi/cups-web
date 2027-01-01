@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/binary"
 	"io"
 	"io/fs"
@@ -144,6 +145,22 @@ func documentFontsHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer file.Close()
+	// WASM accepts standalone TrueType faces, not a raw TTC collection.
+	if value := r.URL.Query().Get("face"); value != "" {
+		face, err := strconv.Atoi(value)
+		if err != nil || face < 0 {
+			http.NotFound(w, r)
+			return
+		}
+		data := readDocumentFontFace(root, name, face)
+		if len(data) == 0 {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "font/ttf")
+		http.ServeContent(w, r, name, info.ModTime(), bytes.NewReader(data))
+		return
+	}
 	w.Header().Set("Content-Type", "font/ttf")
 	http.ServeContent(w, r, name, info.ModTime(), file)
 }

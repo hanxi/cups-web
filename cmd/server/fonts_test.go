@@ -169,3 +169,49 @@ func TestPrintFontPrefersUploadedChineseFace(t *testing.T) {
 		t.Fatal("uploaded Chinese font not recognized")
 	}
 }
+
+func TestDOCXGlyphRetryUsesUnrelatedUploadedFamily(t *testing.T) {
+	dir := t.TempDir()
+	var data bytes.Buffer
+	archive := zip.NewWriter(&data)
+	part, err := archive.Create("word/document.xml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := part.Write([]byte(`<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>中文中文</w:t></w:r></w:p></w:body></w:document>`)); err != nil {
+		t.Fatal(err)
+	}
+	if err := archive.Close(); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "glyphs.docx")
+	if err := os.WriteFile(path, data.Bytes(), 0600); err != nil {
+		t.Fatal(err)
+	}
+	previous := nativeFonts
+	t.Cleanup(func() { nativeFonts = previous })
+	convert := func() string {
+		t.Helper()
+		nativeFonts = &nativeFontSet{fontCatalogs: newFontCatalogs(dir, nil), regular: func() []byte { return goregular.TTF }}
+		var missing string
+		_, cleanup, _, err := convertOfficeWithReport(t.Context(), path, "glyphs.docx", nil, func(s string) { missing = s })
+		if err != nil {
+			t.Fatal(err)
+		}
+		cleanup()
+		return missing
+	}
+	if got := convert(); got != "中文" {
+		t.Fatalf("initial missing glyphs = %q", got)
+	}
+	extra, err := os.ReadFile("assets/fonts/NotoSansSC.ttf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "extra.ttf"), extra, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if got := convert(); got != "" {
+		t.Fatalf("after installing fallback: %q", got)
+	}
+}

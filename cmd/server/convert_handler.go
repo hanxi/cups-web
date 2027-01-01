@@ -184,6 +184,7 @@ func convertHandler(w http.ResponseWriter, r *http.Request) {
 	// user a print job — and the names ride along in a response header so the
 	// client can offer a one-click install and a re-run.
 	var declaredMissing, rendererMissing []string
+	var missingGlyphs string
 	if kind == fileKindOffice || (kind == fileKindPDF && r.FormValue("normalize") == "true") {
 		declaredMissing, _ = checkDocumentMissingFonts(ctx, inPath, fh.Filename)
 	}
@@ -224,7 +225,7 @@ func convertHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		password := []byte(value)
-		outPath, outCleanup, rendererMissing, err = convertOfficeToPDFWithFonts(ctx, inPath, fh.Filename, password)
+		outPath, outCleanup, rendererMissing, err = convertOfficeWithReport(ctx, inPath, fh.Filename, password, func(chars string) { missingGlyphs = chars })
 		clear(password)
 		if errors.Is(err, docconvert.ErrODFPassword) {
 			writeJSONError(w, http.StatusUnprocessableEntity, err.Error())
@@ -247,6 +248,9 @@ func convertHandler(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set(missingFontsHeader, encodeMissingFonts(missing))
 	}
 
+	if missingGlyphs != "" {
+		w.Header().Set("X-Missing-Glyphs", base64.StdEncoding.EncodeToString([]byte(missingGlyphs)))
+	}
 	streamPDF(w, outPath, outFilename)
 }
 

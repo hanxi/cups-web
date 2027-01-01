@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"sync"
 
@@ -87,6 +88,21 @@ func newFontCatalogs(uploadDir string, systemDirs []string) fontCatalogs {
 		return fonts
 	})
 	return fontCatalogs{uploads, system, uploadDir}
+}
+
+// Prefer uploaded faces to system faces. The resolver enforces one shared
+// byte budget and only opens files when the document has unresolved glyphs.
+func (fonts fontCatalogs) glyphFamilies() []string {
+	var result []string
+	for _, index := range []nativeFontIndex{fonts.uploads(), fonts.system()} {
+		names := make([]string, 0, len(index))
+		for key := range index {
+			names = append(names, key.family)
+		}
+		slices.Sort(names)
+		result = append(result, slices.Compact(names)...)
+	}
+	return result
 }
 
 func (fonts fontCatalogs) resolver() docconvert.OfficeFontResolver {

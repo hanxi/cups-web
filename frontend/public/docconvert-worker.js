@@ -108,7 +108,7 @@ async function loadDocumentFonts(regular, files, localFiles = []) {
 
   const fonts = (documents.some(({ format }) => usesCatalog(format)) ? localFiles : []).map(bytes => new Uint8Array(bytes))
   const bundled = []
-  let available = 24 * 1024 * 1024 - fonts.reduce((total, font) => total + font.byteLength, 0)
+  let available = (hasDOCX ? 48 : 24) * 1024 * 1024 - fonts.reduce((total, font) => total + font.byteLength, 0)
   async function appendFont(target, url, expectedSize = available) {
     if (expectedSize > available || available <= 0) return
     const response = await fetch(url)
@@ -119,15 +119,19 @@ async function loadDocumentFonts(regular, files, localFiles = []) {
     available -= data.length
   }
 
-  let catalog
-  if (families.size) {
+  async function sharedCatalog() {
     try {
       const response = await fetch('./api/document-fonts', { credentials: 'same-origin' })
-      if (response.ok) catalog = await response.json()
+      if (response.ok) {
+        const entries = await response.json()
+        if (Array.isArray(entries)) return entries
+      }
     } catch {
-      // Local and bundled fonts also work when the shared catalog is unavailable.
+      // Local and bundled fonts also work when sharing is unavailable.
     }
+    return []
   }
+  const catalog = families.size ? await sharedCatalog() : null
   // Reserve space for the same bundled faces as the native converter.
   // Catalog faces are scoped to DOCX and OpenDocument.
   for (const family of substitutes) {
@@ -135,13 +139,36 @@ async function loadDocumentFonts(regular, files, localFiles = []) {
       await appendFont(bundled, documentAsset('docx-fonts/' + family + '/' + style + '.ttf'))
     }
   }
-  for (const entry of Array.isArray(catalog) ? catalog : []) {
+  const loaded = new Set()
+  async function loadFace(entry) {
+    const suffix = /\.ttc$/i.test(entry.name) ? '?face=' + (entry.face || 0) : ''
+    const url = './api/document-fonts/' + encodeURIComponent(entry.name) + suffix
+    if (loaded.has(url)) return
+    loaded.add(url)
+    await appendFont(fonts, url, entry.size)
+  }
+  for (const entry of catalog || []) {
     if (Array.isArray(entry.families) && entry.families.some(name => families.has(name))) {
-      await appendFont(fonts, './api/document-fonts/' + encodeURIComponent(entry.name), entry.size)
+      await loadFace(entry)
     }
   }
-  const result = self.cupsWebRegisterOfficeFonts(fonts, bundled)
-  if (result?.error) throw new Error(result.error)
+  function register() {
+    const result = self.cupsWebRegisterOfficeFonts(fonts, bundled)
+    if (result?.error) throw new Error(result.error)
+  }
+  register()
+  // Only a missing glyph warrants loading unrelated shared faces. Keep
+  // document text local and retry at most once per conversion.
+  if (hasDOCX) return async () => {
+    const previous = fonts.length
+    for (const entry of catalog || await sharedCatalog()) {
+      if (available <= 0) break
+      try { await loadFace(entry) } catch { /* optional shared font */ }
+    }
+    if (fonts.length === previous) return false
+    register()
+    return true
+  }
 }
 
 self.onmessage = async ({ data }) => {
@@ -165,8 +192,12 @@ self.onmessage = async ({ data }) => {
       result = await self.cupsWebComposeDocuments(files, data.mode, data.paper, font)
     } else if (data.task === 'office') {
       const font = await loadOfficeFont()
-      await loadDocumentFonts(font, [{ format: data.format, bytes: input, password: data.password }], data.docxFonts)
-      result = await self.cupsWebConvertOffice(input, data.format, font, data.filename || '', ...(data.password ? [data.password] : []))
+      const supplement = await loadDocumentFonts(font, [{ format: data.format, bytes: input, password: data.password }], data.docxFonts)
+      const convert = () => self.cupsWebConvertOffice(input, data.format, font, data.filename || '', ...(data.password ? [data.password] : []))
+      result = await convert()
+      if (result.code === 'MISSING_GLYPHS' && supplement && await supplement()) {
+        result = await convert()
+      }
     } else if (data.task === 'preparePDF') {
       result = data.mode === 'repair-fonts'
         ? self.cupsWebPreparePDF(input, data.mode, await loadOfficeFont())

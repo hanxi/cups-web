@@ -39,7 +39,7 @@ func renderPDFPageWithGo(context.Context, string, int) ([]byte, int, error) {
 	return nil, 0, errLiteNativeConversion
 }
 
-func convertOfficeWithGo(context.Context, string, string, string, string, []byte) ([]string, error) {
+func convertOfficeWithGo(context.Context, string, string, string, string, []byte, func(string)) ([]string, error) {
 	return nil, errLiteNativeConversion
 }
 

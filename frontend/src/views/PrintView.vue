@@ -431,7 +431,12 @@
     <FontMissingModal
       v-model:open="showFontMissingModal"
       :missing-fonts="missingFontsList"
+      :missing-glyphs="missingGlyphs"
+      :browser="browserFontPrompt"
+      :allow-server="browserFontPrompt && !webLite"
       :retry-key="fontRetryKey"
+      @server="onFontMissingRetry('server')"
+      @local="onFontMissingRetry"
       @retry="onFontMissingRetry"
     />
   </div>
@@ -542,6 +547,8 @@ const allowFontFallback = ref(false)
 
 const showFontMissingModal = ref(false)
 const missingFontsList = ref([])
+const missingGlyphs = ref('')
+const browserFontPrompt = ref(false)
 const fontRetryKey = ref('ui.font_missing_reconvert')
 let pendingFontAction = null
 
@@ -559,18 +566,45 @@ function readMissingFontsHeader(resp) {
   }
 }
 
-function reportMissingFonts(names, retry, retryKey = 'ui.font_missing_reconvert') {
-  if (!names || !names.length) return
-  missingFontsList.value = names
+function readMissingGlyphsHeader(resp) {
+  try {
+    const data = atob(resp.headers.get('X-Missing-Glyphs') || '')
+    return new TextDecoder().decode(Uint8Array.from(data, char => char.charCodeAt(0)))
+  } catch { return '' }
+}
+
+function reportMissingFonts(names, retry, retryKey = 'ui.font_missing_reconvert', glyphs = '', browser = false) {
+  if (!names?.length && !glyphs) return
+  missingFontsList.value = names || []
+  missingGlyphs.value = glyphs
+  browserFontPrompt.value = browser
   fontRetryKey.value = retryKey
   pendingFontAction = retry
   showFontMissingModal.value = true
 }
 
-async function onFontMissingRetry() {
+async function onFontMissingRetry(choice = 'retry') {
   const action = pendingFontAction
   pendingFontAction = null
-  if (action) await action()
+  if (action) await action(choice)
+}
+
+// Wait at the current file so retrying a font never resubmits earlier batch jobs.
+function requestDocumentFonts(info, signal) {
+  signal.throwIfAborted()
+  return new Promise(resolve => {
+    const cancel = () => finish('cancel')
+    const stop = watch(showFontMissingModal, open => { if (!open) cancel() })
+    function finish(choice) {
+      stop()
+      signal.removeEventListener('abort', cancel)
+      pendingFontAction = null
+      showFontMissingModal.value = false
+      resolve(choice)
+    }
+    signal.addEventListener('abort', cancel, { once: true })
+    reportMissingFonts(info.missingFonts, finish, 'ui.font_missing_reconvert', info.missingGlyphs, true)
+  })
 }
 
 // ─── 打印参数记忆与预置（issue #128） ─────────────────────
@@ -1648,7 +1682,8 @@ async function convertOfficeToPdf(file, forceAllowFallback, signal) {
     throw new Error(await readError(resp))
   }
   if (!signal.aborted && selectedFile.value === file) {
-    reportMissingFonts(readMissingFontsHeader(resp), () => selectedFile.value === file && convertToPdf(false, file))
+    reportMissingFonts(readMissingFontsHeader(resp), () => selectedFile.value === file && convertToPdf(false, file),
+      'ui.font_missing_reconvert', readMissingGlyphsHeader(resp))
   }
   return resp.blob()
 }
@@ -1692,21 +1727,41 @@ async function prepareBrowserDocument(file) {
     if (!officeFormat) return await convertOFDLocally(file, controller.signal)
     let result
     let password = ''
+    let localFonts = docxLocalFonts.value
     for (;;) {
+      let issue
       try {
-        result = await convertOfficeLocally(file, officeFormat, controller.signal, docxLocalFonts.value, password)
-        break
+        result = await convertOfficeLocally(file, officeFormat, controller.signal, localFonts, password)
+        if (officeFormat !== 'docx' || !result.missingFonts?.length) break
+        issue = result
       } catch (error) {
-        if (error.code !== 'ODF_PASSWORD') {
-          if (password) {
-            if (!controller.signal.aborted) toast.add({ title: t('ui.odf_conversion_failed'), color: 'error' })
-            return
+        if (error.code === 'MISSING_GLYPHS' && error.missingGlyphs) {
+          result = null
+          issue = error
+        } else {
+          if (error.code !== 'ODF_PASSWORD') {
+            if (password) {
+              if (!controller.signal.aborted) toast.add({ title: t('ui.odf_conversion_failed'), color: 'error' })
+              return
+            }
+            throw error
           }
-          throw error
+          password = await requestDocumentPassword(controller.signal, !!password)
+          if (!password) return
+          continue
         }
-        password = await requestDocumentPassword(controller.signal, !!password)
-        if (!password) return
       }
+      const choice = await requestDocumentFonts(issue, controller.signal)
+      if (controller.signal.aborted) return
+      if (choice === 'server') {
+        if (!webLite && window.confirm(t('ui.local_conversion_unavailable_confirm_upload'))) return 'upload'
+        return
+      }
+      if (choice === 'cancel') {
+        if (!result) return
+        break
+      }
+      if (Array.isArray(choice)) localFonts = [...localFonts, ...choice]
     }
     if (controller.signal.aborted) return
     if (result.layoutChanged && !window.confirm(t('ui.office_local_layout_changed'))) return

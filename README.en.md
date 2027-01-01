@@ -51,6 +51,8 @@ On amd64 and arm64, the [Lenovo M7650DNF package](docs/en/driver-management.md#l
 
 Users with non-guest accounts can create personal API keys under **Administration → API keys**. Administrators can also manage system settings, fonts and drivers where supported.
 
+If characters are missing in a DOCX preview, select a local TTF or install a suggested font and retry. Browsers can use uploaded server fonts when sharing is enabled. See [PDF processing](docs/en/pdf-pipeline.md).
+
 1. Open [CUPS administration](http://localhost:631/admin). Sign in as `print` with your chosen password, then add and share a printer.
 2. Open [CUPS Web](http://localhost:1180), sign in with `admin` / `admin` and change the password immediately. Choose a printer, preview a one-page PDF and [print it](docs/en/usage.md).
 

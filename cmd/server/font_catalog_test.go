@@ -19,14 +19,16 @@ import (
 
 func TestCatalogSubstituteMatchesChineseAndLatinNames(t *testing.T) {
 	cases := map[string]string{
-		"宋体":              "lxgw-wenkai",
-		"SimSun":          "lxgw-wenkai",
-		"新宋体":             "lxgw-wenkai",
-		"华文宋体":            "lxgw-neo-zhisong",
-		"楷体":              "lxgw-wenkai",
-		"KaiTi_GB2312":    "lxgw-wenkai",
-		"微软雅黑":            "wqy-microhei",
-		"Microsoft YaHei": "wqy-microhei",
+		"宋体":                  "lxgw-wenkai",
+		"SimSun":              "lxgw-wenkai",
+		"新宋体":                 "lxgw-wenkai",
+		"华文宋体":                "lxgw-neo-zhisong",
+		"楷体":                  "lxgw-wenkai",
+		"KaiTi_GB2312":        "lxgw-wenkai",
+		"微软雅黑":                "wqy-microhei",
+		"Microsoft YaHei":     "wqy-microhei",
+		"LXGW Neo ZhiSong":    "lxgw-neo-zhisong",
+		"Noto Sans Symbols 2": "noto-sans-symbols-2",
 	}
 	for family, want := range cases {
 		entry, ok := catalogSubstitute(family)
