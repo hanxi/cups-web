@@ -109,6 +109,8 @@ func startTestAgentProcess(t *testing.T) *testAgentProcess {
 }
 
 // setupWebToAgent 让当前测试进程充当分体部署的 Web 侧，并连接到模拟 agent。
+// 注意：web_lite 构建下 useCUPSAgent() 恒为 false，调用方会退回本机清单/选项
+// 缓存路径；相关断言按相对计数或事后状态写，两种构建都成立。
 func setupWebToAgent(t *testing.T) {
 	t.Helper()
 	agent := startTestAgentProcess(t)
@@ -229,19 +231,14 @@ func TestListScanOptionsConcurrentSingleFlight(t *testing.T) {
 	}
 }
 
-// Web 设备列表缓存过期后的非强制刷新，不会清掉 agent 侧的设备选项缓存。
+// 非强制设备列表请求（自动刷新）不会清掉 agent 侧的设备选项缓存。
+// 第四部分之后 Web 侧不再缓存设备列表，非 force 请求直接转给 agent。
 func TestWebDeviceCacheExpiryKeepsAgentOptions(t *testing.T) {
 	f := newFakeScanTools(t)
 	f.setOptions(t, scanOptionsM1005Sample)
 	setupWebToAgent(t)
 	prevCache := defaultScanDeviceCache
-	defaultScanDeviceCache = &scanDeviceCache{
-		ttl: time.Minute,
-		entry: &scanDeviceCacheEntry{
-			devices: []ScanDevice{{Name: "fake:flatbed"}},
-			fetched: time.Now().Add(-2 * time.Minute),
-		},
-	}
+	defaultScanDeviceCache = &scanDeviceCache{ttl: time.Minute}
 	t.Cleanup(func() { defaultScanDeviceCache = prevCache })
 	ctx := t.Context()
 
@@ -291,15 +288,18 @@ func TestWebForceRefreshClearsAgentOptions(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("刷新设备应返回 200, 得 %d: %s", rec.Code, rec.Body.String())
 	}
-	if got := countScanimageInvocations(t, f, "-A"); got != 1 {
-		t.Fatalf("刷新设备本身不应探测选项, -A 次数=%d", got)
-	}
 
+	// force=1 会清空选项缓存，并在后台按需查找设备、发起一轮可用性检查
+	//（web_lite 构建下 useCUPSAgent 为 false，走的就是本机清单模型）。
+	// 先等后台查找和检查全部结束，再清点并做相对计数，避免与后台的
+	// scanimage -A 检查抢时序。
+	waitAvailabilityIdle(t, defaultScanDeviceCache)
+	afterRefresh := countScanimageInvocations(t, f, "-A")
 	if _, _, err := listScanOptions(ctx, "fake:flatbed"); err != nil {
 		t.Fatal(err)
 	}
-	if got := countScanimageInvocations(t, f, "-A"); got != 2 {
-		t.Fatalf("用户强制刷新应清掉 agent 选项缓存, -A 次数=%d: %s", got, f.calls(t))
+	if got := countScanimageInvocations(t, f, "-A"); got != afterRefresh+1 {
+		t.Fatalf("用户强制刷新应清掉选项缓存, 之后只新增 1 次探测: %d -> %d: %s", afterRefresh, got, f.calls(t))
 	}
 }
 

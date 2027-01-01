@@ -224,6 +224,15 @@ func releaseScanDeviceByID(device, jobID string) {
 	releaseDeviceLocked(device, jobID)
 }
 
+// scanDeviceInUse 判断设备当前是否有扫描任务占用（issue #165 第四部分：
+// 可用性检查跳过正在扫描的设备，保留原状态）。
+func scanDeviceInUse(device string) bool {
+	scanJobsMu.Lock()
+	defer scanJobsMu.Unlock()
+	_, busy := scanDeviceLocks[device]
+	return busy
+}
+
 // registerScanJob 登记新任务并启动后台 goroutine。jobID 由 tryAcquireScanDevice 预分配。
 // runFn 内实际调用 scanimage + 后处理,返回产物大小(字节)和错误。
 func registerScanJob(jobID string, recordID, userID int64, device, mode string, resolution int, source, format string, pages int, outputPath, filename string,

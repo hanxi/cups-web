@@ -19,21 +19,28 @@ function createStorage() {
   }
 }
 
-function setupScanView(apiFetch, localStorage = createStorage()) {
+function setupScanView(apiFetch, localStorage = createStorage(), options = {}) {
   const { descriptor } = parse(readFileSync(new URL('./ScanView.vue', import.meta.url), 'utf8'))
   const script = compileScript(descriptor, { id: 'scan-view-test' }).content
   const imports = Object.fromEntries([...script.matchAll(/^import (.+?) from .+$/gm)].flatMap(([, names]) => {
     if (names.startsWith('{')) return names.slice(1, -1).split(',').map(s => [s.trim().split(' as ').at(-1), () => {}])
     return [[names, {}]]
   }))
+  const mounted = []
+  const beforeUnmount = []
   const context = {
     ...imports, ...vue,
     useI18n: () => i18n.global,
     useToast: () => ({ add() {}, clear() {} }),
-    onMounted() {}, onUnmounted() {}, onBeforeUnmount() {},
+    onMounted: options.runLifecycle ? fn => mounted.push(fn) : () => {},
+    onUnmounted: options.runLifecycle ? fn => beforeUnmount.push(fn) : () => {},
+    onBeforeUnmount: options.runLifecycle ? fn => beforeUnmount.push(fn) : () => {},
     localStorage,
     window: { innerWidth: 1024 },
+    document: options.document,
     URL, File, Blob, FormData, setTimeout, clearTimeout,
+    setInterval: options.setInterval || setInterval,
+    clearInterval: options.clearInterval || clearInterval,
     apiFetch
   }
   const component = runInNewContext(
@@ -43,7 +50,7 @@ function setupScanView(apiFetch, localStorage = createStorage()) {
   const props = vue.reactive(Object.fromEntries(Object.entries(component.props || {}).map(([k, v]) => [k, typeof v.default === 'function' ? v.default() : v.default])))
   const scope = vue.effectScope()
   const state = scope.run(() => component.setup(props, { expose() {}, emit() {} }))
-  return { state, scope }
+  return { state, scope, mounted, beforeUnmount }
 }
 
 function scanner(t, { storage = createStorage(), jobStatus = 409 } = {}) {
@@ -494,4 +501,154 @@ test('a remembered format still has to be allowed for the current source (7.1-1)
   assert.equal(reloaded.form.source, 'ADF')
   assert.equal(reloaded.form.format, 'jpeg')
   assert.equal(reloaded.form.manualPages, true)
+})
+
+function createVisibilityDocument(visibilityState = 'visible') {
+  const listeners = new Map()
+  return {
+    visibilityState,
+    addEventListener(type, fn) {
+      if (!listeners.has(type)) listeners.set(type, [])
+      listeners.get(type).push(fn)
+    },
+    removeEventListener(type, fn) {
+      const list = listeners.get(type) || []
+      listeners.set(type, list.filter(item => item !== fn))
+    },
+    dispatch(type) {
+      for (const fn of [...(listeners.get(type) || [])]) fn({ type })
+    }
+  }
+}
+
+function createFakeIntervals() {
+  const entries = new Map()
+  let nextId = 1
+  return {
+    entries,
+    setInterval(fn, ms) {
+      const id = nextId++
+      entries.set(id, { fn, ms })
+      return id
+    },
+    clearInterval(id) {
+      entries.delete(id)
+    },
+    tick() {
+      for (const { fn } of [...entries.values()]) fn()
+    }
+  }
+}
+
+test('start scan is disabled for the selected unavailable device (7.2-8)', async t => {
+  const { state, form, requests } = scanner(t)
+  state.devices.value = [
+    { name: 'A', status: 'unavailable' },
+    { name: 'B', status: 'available' }
+  ]
+  form.device = 'A'
+  requests[0].resolve(options(['Flatbed'], '300'))
+  await ready()
+  assert.equal(state.currentDeviceUnavailable.value, true)
+  assert.equal(state.startDisabled.value, true)
+  assert.equal(state.currentDeviceStatusLabel.value, i18n.global.t('ui.scan_device_status_unavailable'))
+  assert.equal(state.currentDeviceStatusIcon.value, '')
+  assert.equal(state.currentDeviceStatusVisible.value, true)
+  assert.equal(state.deviceItems.value[0].statusLabel, i18n.global.t('ui.scan_device_status_unavailable'))
+  assert.equal(state.deviceItems.value[0].statusIcon, '')
+
+  form.device = 'B'
+  requests[1].resolve(options(['Flatbed'], '300'))
+  await ready()
+  assert.equal(state.currentDeviceUnavailable.value, false)
+  assert.equal(state.startDisabled.value, false)
+  assert.equal(state.deviceItems.value[1].statusLabel, i18n.global.t('ui.scan_device_status_available'))
+  assert.equal(state.deviceItems.value[1].statusIcon, '')
+})
+
+test('checking devices show a loading icon instead of text (7.2)', async t => {
+  const { state, form, requests } = scanner(t)
+  state.devices.value = [
+    { name: 'A', status: 'checking' },
+    { name: 'B', status: 'checking' },
+    { name: 'C', status: 'available' },
+    { name: 'D', status: 'unavailable' }
+  ]
+  form.device = 'A'
+  requests[0].resolve(options(['Flatbed'], '300'))
+  await ready()
+
+  const items = state.deviceItems.value
+  // 多台同时在检查时，每台各自的条目都带加载图标，且不显示文字。
+  assert.equal(items[0].statusIcon, 'i-lucide-loader-circle')
+  assert.equal(items[0].statusLabel, '')
+  assert.equal(items[1].statusIcon, 'i-lucide-loader-circle')
+  assert.equal(items[1].statusLabel, '')
+  assert.equal(items[2].statusIcon, '')
+  assert.equal(items[2].statusLabel, i18n.global.t('ui.scan_device_status_available'))
+  assert.equal(items[3].statusLabel, i18n.global.t('ui.scan_device_status_unavailable'))
+
+  // 当前选中设备的徽标同样用加载图标，而不是「正在检查」文字。
+  assert.equal(state.currentDeviceStatus.value, 'checking')
+  assert.equal(state.currentDeviceStatusIcon.value, 'i-lucide-loader-circle')
+  assert.equal(state.currentDeviceStatusLabel.value, '')
+  assert.equal(state.currentDeviceStatusVisible.value, true)
+})
+
+test('device polling stops while hidden and resumes when visible (7.2-8)', async t => {
+  const doc = createVisibilityDocument('visible')
+  const intervals = createFakeIntervals()
+  const deviceRequests = []
+  const storage = createStorage()
+  const fetchMock = async (url) => {
+    if (url === '/api/scan/devices' || url === '/api/scan/devices?force=1') {
+      deviceRequests.push(url)
+      return {
+        ok: true,
+        json: async () => ({ devices: [
+          { name: 'A', model: 'M1005', status: 'available' },
+          { name: 'B', model: 'M1005', status: 'unavailable' }
+        ] })
+      }
+    }
+    if (url.startsWith('/api/scan/options')) return options(['Flatbed'], '300')
+    if (url === '/api/scan/records') return { ok: true, json: async () => ({ records: [] }) }
+    return { ok: true, json: async () => ({}) }
+  }
+  const { state, scope, mounted } = setupScanView(fetchMock, storage, {
+    runLifecycle: true,
+    document: doc,
+    setInterval: intervals.setInterval,
+    clearInterval: intervals.clearInterval
+  })
+  t.after(() => {
+    state.stopDevicePolling?.()
+    scope.stop()
+  })
+
+  for (const hook of mounted) await hook()
+  await ready()
+  assert.equal(deviceRequests.length, 1)
+  assert.equal(intervals.entries.size, 1)
+  assert.equal([...intervals.entries.values()][0].ms, 5000)
+
+  intervals.tick()
+  await ready()
+  assert.equal(deviceRequests.length, 2)
+
+  doc.visibilityState = 'hidden'
+  doc.dispatch('visibilitychange')
+  assert.equal(intervals.entries.size, 0)
+  intervals.tick()
+  await ready()
+  assert.equal(deviceRequests.length, 2)
+
+  doc.visibilityState = 'visible'
+  doc.dispatch('visibilitychange')
+  await ready()
+  assert.equal(intervals.entries.size, 1)
+  assert.equal(deviceRequests.length, 3)
+  intervals.tick()
+  await ready()
+  assert.equal(deviceRequests.length, 4)
 })
