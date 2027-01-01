@@ -23,6 +23,12 @@ type fakeScanTools struct {
 	optFile string
 	optFail string
 	callLog string
+	// issue #165 第四部分：设备发现与可用性检查的模拟文件。
+	devicesFile string
+	listFail    string
+	checkFail   string
+	checkTrace  string
+	checkCount  string
 }
 
 func newFakeScanTools(t *testing.T) *fakeScanTools {
@@ -30,10 +36,15 @@ func newFakeScanTools(t *testing.T) *fakeScanTools {
 	resetScanOptionMemoryCache()
 	dir := t.TempDir()
 	f := &fakeScanTools{
-		dir:     dir,
-		optFile: filepath.Join(dir, "options.txt"),
-		optFail: filepath.Join(dir, "options.fail"),
-		callLog: filepath.Join(dir, "calls.txt"),
+		dir:         dir,
+		optFile:     filepath.Join(dir, "options.txt"),
+		optFail:     filepath.Join(dir, "options.fail"),
+		callLog:     filepath.Join(dir, "calls.txt"),
+		devicesFile: filepath.Join(dir, "devices.txt"),
+		listFail:    filepath.Join(dir, "devices.fail"),
+		checkFail:   filepath.Join(dir, "check.fail"),
+		checkTrace:  filepath.Join(dir, "check-trace.txt"),
+		checkCount:  filepath.Join(dir, "check-count"),
 	}
 	// At 200 DPI these pages are 36, 72 and 108 points wide. A rescan
 	// therefore gives us a different physical page to check in the PDF.
@@ -50,17 +61,53 @@ func newFakeScanTools(t *testing.T) *fakeScanTools {
 	writeFakeTool(t, filepath.Join(dir, "scanimage"), `
 echo "scanimage $@" >> "$CALL_LOG"
 if [ "$1" = "-L" ]; then
-  printf "device \140fake:flatbed' is a Fake flatbed scanner\n"
-  printf "device \140fake:feeder' is a Fake sheet feeder\n"
+  if [ -n "$LIST_DELAY" ]; then sleep "$LIST_DELAY"; fi
+  if [ -n "$LIST_FAIL" ] && [ -f "$LIST_FAIL" ]; then
+    echo "scanimage: failed to list devices" >&2
+    exit 1
+  fi
+  if [ -n "$DEVICES_FILE" ] && [ -f "$DEVICES_FILE" ]; then
+    cat "$DEVICES_FILE"
+  else
+    printf "device \140fake:flatbed' is a Fake flatbed scanner\n"
+    printf "device \140fake:feeder' is a Fake sheet feeder\n"
+  fi
   exit 0
 fi
 if [ "$1" = "-A" ]; then
+  dev=""
+  prev=""
+  for a in "$@"; do
+    if [ "$prev" = "-d" ]; then dev="$a"; fi
+    prev="$a"
+  done
+  if [ -n "$CHECK_TRACE" ]; then printf 'start %s %s\n' "$dev" "$(date +%s%N)" >> "$CHECK_TRACE"; fi
+  slow=1
+  if [ -n "$CHECK_SLOW_DEVICE" ] && [ "$dev" != "$CHECK_SLOW_DEVICE" ]; then slow=0; fi
+  if [ "$slow" = 1 ] && [ -n "$CHECK_DELAY" ]; then
+    if [ -n "$CHECK_SLOW_TIMES" ]; then
+      count_file="$CHECK_COUNT_FILE.$(printf '%s' "$dev" | tr '/:?=&' '_____')"
+      n=$(cat "$count_file" 2>/dev/null || echo 0)
+      n=$((n+1))
+      echo "$n" > "$count_file"
+      if [ "$n" -le "$CHECK_SLOW_TIMES" ]; then sleep "$CHECK_DELAY"; fi
+    else
+      sleep "$CHECK_DELAY"
+    fi
+  fi
+  if [ -n "$CHECK_FAIL_FILE" ] && [ -f "$CHECK_FAIL_FILE" ] && grep -Fxq "$dev" "$CHECK_FAIL_FILE"; then
+    echo "scanimage: failed to open device" >&2
+    if [ -n "$CHECK_TRACE" ]; then printf 'end %s %s\n' "$dev" "$(date +%s%N)" >> "$CHECK_TRACE"; fi
+    exit 1
+  fi
   if [ -n "$OPT_DELAY" ]; then sleep "$OPT_DELAY"; fi
   if [ -f "$OPT_FAIL" ]; then
     echo "scanimage: failed to open device" >&2
+    if [ -n "$CHECK_TRACE" ]; then printf 'end %s %s\n' "$dev" "$(date +%s%N)" >> "$CHECK_TRACE"; fi
     exit 1
   fi
   cat "$OPT_FILE"
+  if [ -n "$CHECK_TRACE" ]; then printf 'end %s %s\n' "$dev" "$(date +%s%N)" >> "$CHECK_TRACE"; fi
   exit 0
 fi
 out=""
@@ -97,6 +144,15 @@ esac
 	t.Setenv("FAIL_EXIT", "1")
 	t.Setenv("FAIL_EXIT_STEP", "")
 	t.Setenv("OPT_DELAY", "")
+	t.Setenv("LIST_DELAY", "")
+	t.Setenv("LIST_FAIL", "")
+	t.Setenv("DEVICES_FILE", "")
+	t.Setenv("CHECK_TRACE", "")
+	t.Setenv("CHECK_DELAY", "")
+	t.Setenv("CHECK_SLOW_DEVICE", "")
+	t.Setenv("CHECK_SLOW_TIMES", "")
+	t.Setenv("CHECK_FAIL_FILE", "")
+	t.Setenv("CHECK_COUNT_FILE", f.checkCount)
 	if err := os.WriteFile(f.optFile, []byte("  --mode Color|Gray [Color]\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
@@ -125,6 +181,44 @@ func (f *fakeScanTools) calls(t *testing.T) string {
 		return ""
 	}
 	return string(data)
+}
+
+// setScanimageDevices 让模拟的 `scanimage -L` 输出指定设备行。
+func (f *fakeScanTools) setScanimageDevices(t *testing.T, raw string) {
+	t.Helper()
+	if err := os.WriteFile(f.devicesFile, []byte(raw), 0644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("DEVICES_FILE", f.devicesFile)
+}
+
+// failScanimageList 让模拟的 `scanimage -L` 失败。
+func (f *fakeScanTools) failScanimageList(t *testing.T) {
+	t.Helper()
+	if err := os.WriteFile(f.listFail, []byte("1"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("LIST_FAIL", f.listFail)
+}
+
+// failCheckDevices 让可用性检查对这些设备的 `scanimage -A` 返回失败。
+func (f *fakeScanTools) failCheckDevices(t *testing.T, devices ...string) {
+	t.Helper()
+	raw := ""
+	for _, device := range devices {
+		raw += device + "\n"
+	}
+	if err := os.WriteFile(f.checkFail, []byte(raw), 0644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CHECK_FAIL_FILE", f.checkFail)
+}
+
+// traceChecks 记录 `scanimage -A` 的开始/结束时间，返回轨迹文件路径。
+func (f *fakeScanTools) traceChecks(t *testing.T) string {
+	t.Helper()
+	t.Setenv("CHECK_TRACE", f.checkTrace)
+	return f.checkTrace
 }
 
 func (f *fakeScanTools) failAt(t *testing.T, n int) {

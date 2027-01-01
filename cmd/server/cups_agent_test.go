@@ -107,4 +107,7 @@ func TestAgentScanPage(t *testing.T) {
 	if err := fetchScanPage(ctx, logs, page, output); err == nil || !strings.Contains(err.Error(), "409") {
 		t.Fatalf("expected busy device: %v", err)
 	}
+	// agentPageHandler 的设备名校验可能顺带触发后台可用性检查；等它结束再收尾，
+	// 避免后台 scanimage 在 PATH 恢复或临时目录清理之后才启动。
+	waitAvailabilityIdle(t, defaultScanDeviceCache)
 }

@@ -129,7 +129,7 @@ func agentPageHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), scanJobTimeout)
 	defer cancel()
-	devices, _, err := scanDeviceCacheGet(ctx, false)
+	devices, _, err := scanDeviceCacheGetForValidation(ctx)
 	if err != nil || !scanDeviceExists(devices, page.Device) {
 		writeJSONError(w, 404, "scanner unavailable")
 		return

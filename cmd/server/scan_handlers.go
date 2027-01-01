@@ -55,8 +55,10 @@ const maxScanPages = 50
 func scanListDevicesHandler(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
-	// force=1 时打穿缓存重新执行 scanimage -L(前端【刷新设备】使用);
-	// 未指定时命中 TTL 缓存,避免每次进扫描页都等 ~17s(issue #111 复测反馈)。
+	// 已知设备清单非空时立刻返回，不等待后台查找/检查（issue #165 第四部分）。
+	// 清单为空且首次查找进行中时等这次查找结束，避免首屏误报「未检测到设备」。
+	// force=1 时清空设备选项缓存，把所有状态置为 unknown 并重新查找（前端
+	// 【刷新设备】使用），本身立刻返回；未指定时由清单模型按 60 秒节拍在后台刷新。
 	force := r.URL.Query().Get("force") == "1"
 	if force {
 		// Issue #165 第二部分:刷新设备列表时清掉已缓存的设备选项,下一次取选项重新探测。
@@ -89,7 +91,7 @@ func scanListOptionsHandler(w http.ResponseWriter, r *http.Request) {
 	// 走缓存:options 与 devices 都由前端在同一次进页面时发起,命中已刷新的列表即可,
 	// 不需要再等一次 scanimage -L(issue #111 复测反馈)。缓存里存在但物理已拔时,
 	// 下面 scanimage -A 仍会失败,由 handler 报错。
-	devices, _, err := scanDeviceCacheGet(ctx, false)
+	devices, _, err := scanDeviceCacheGetForValidation(ctx)
 	if err != nil {
 		writeJSONError(w, http.StatusInternalServerError, fmt.Sprintf("列出扫描设备失败: %v", err))
 		return
@@ -135,7 +137,7 @@ func scanProbeDeviceHandler(w http.ResponseWriter, r *http.Request) {
 	// 命中热数据即可,不再多等一次 scanimage -L(issue #111 复测反馈)。
 	verifyCtx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 	defer cancel()
-	devices, _, err := scanDeviceCacheGet(verifyCtx, false)
+	devices, _, err := scanDeviceCacheGetForValidation(verifyCtx)
 	if err != nil {
 		writeJSONError(w, http.StatusInternalServerError, fmt.Sprintf("列出扫描设备失败: %v", err))
 		return
@@ -220,7 +222,7 @@ func scanCreateJobHandler(w http.ResponseWriter, r *http.Request) {
 	// 缓存里存在但物理已拔时,scanimage 子进程会立刻报错,不影响正确性(issue #111 复测反馈)。
 	verifyCtx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 	defer cancel()
-	devices, _, err := scanDeviceCacheGet(verifyCtx, false)
+	devices, _, err := scanDeviceCacheGetForValidation(verifyCtx)
 	if err != nil {
 		writeJSONError(w, http.StatusInternalServerError, fmt.Sprintf("列出扫描设备失败: %v", err))
 		return

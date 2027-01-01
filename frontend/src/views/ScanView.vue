@@ -29,7 +29,7 @@
       </template>
       <div class="space-y-3">
         <UFormField :label="t('ui.device')" required>
-          <div class="flex gap-2">
+          <div class="flex gap-2 items-center">
             <USelect
               v-model="form.device"
               :items="deviceItems"
@@ -38,14 +38,41 @@
               :placeholder="t('ui.refresh_the_device_list_first')"
               class="flex-1"
               icon="i-lucide-scanner"
-            />
+            >
+              <template #item-trailing="{ item }">
+                <UIcon
+                  v-if="item.statusIcon"
+                  :name="item.statusIcon"
+                  class="w-3.5 h-3.5 animate-spin text-muted shrink-0"
+                />
+                <span
+                  v-else-if="item.statusLabel"
+                  class="text-xs shrink-0"
+                  :class="item.status === 'available' ? 'text-success' : 'text-error'"
+                >
+                  {{ item.statusLabel }}
+                </span>
+              </template>
+            </USelect>
+            <UBadge
+              v-if="currentDeviceStatusVisible"
+              :color="currentDeviceStatusColor"
+              variant="subtle"
+              size="sm"
+              class="shrink-0"
+            >
+              <UIcon
+                v-if="currentDeviceStatusIcon"
+                :name="currentDeviceStatusIcon"
+                class="w-3.5 h-3.5 animate-spin"
+              />
+              <template v-else>{{ currentDeviceStatusLabel }}</template>
+            </UBadge>
           </div>
           <template #hint>
             <span v-if="!devices.length && !loadingDevices" class="text-warning"> {{ t('ui.no_devices_detected_check_that_the_scanner_is_on_and') }} </span>
             <span v-else-if="loadingDevices">{{ t('ui.checking') }}</span>
-            <span v-else-if="currentProbe?.state === 'probing'" class="text-muted"> {{ t('ui.checking_whether_this_backend_can_open_the_device') }} </span>
-            <span v-else-if="currentProbe?.state === 'healthy'" class="text-success"> {{ t('ui.this_backend_can_open_the_device') }} </span>
-            <span v-else-if="currentProbe?.state === 'unhealthy'" class="text-error"> {{ t('ui.this_backend_cannot_open_the_device') }}{{ currentProbe.detail ? ': ' + translateError(currentProbe.detail) : '' }}{{ t('ui.try_another_backend_such_as_hpljm1005_or_escl') }} </span>
+            <span v-else-if="currentDeviceUnavailable" class="text-error"> {{ t('ui.scan_device_unavailable_hint') }} </span>
           </template>
         </UFormField>
 
@@ -147,7 +174,7 @@
             color="primary"
             icon="i-lucide-play"
             :loading="starting || currentJob?.status === 'running'"
-            :disabled="!form.device || loadingOptions || scanActive"
+            :disabled="startDisabled"
             @click="startScan"
           >
             {{ currentJob?.status === 'running' ? t('ui.scanning') : t('ui.start_scanning') }}
@@ -344,9 +371,6 @@ const toast = useToast()
 
 const devices = ref([])
 const loadingDevices = ref(false)
-// deviceProbes:每台设备的探测状态缓存,key 是设备 URI。
-// state: 'probing' | 'healthy' | 'unhealthy'。同一台设备重复选中时命中缓存不再重复探。
-const deviceProbes = ref({})
 const records = ref([])
 const loadingRecords = ref(false)
 const currentJob = ref(null)
@@ -356,6 +380,12 @@ const starting = ref(false)
 const confirming = ref(false)
 const previewTick = ref(0)
 let pollTimer = null
+
+// 扫描页可见期间每 5 秒刷新一次设备清单与可用性状态（issue #165 第四部分）。
+const DEVICE_POLL_INTERVAL_MS = 5000
+let devicePollTimer = null
+let devicesRequestSeq = 0
+let devicePollBusy = false
 
 // 刷新恢复:把当前未结束的 jobId 存本地,刷新后自动续接轮询。
 const ACTIVE_SCAN_JOB_KEY = 'scan_active_job_id'
@@ -449,18 +479,36 @@ const sourceItems = computed(() => deviceSources.value.length
   ? deviceSources.value.map(value => ({ value, label: localizeScanValue('source', value) }))
   : [{ value: '', label: t('ui.default') }])
 
+// 设备可用性标识：可用的显示「可用」、不可用的显示「不可用」、正在检查的显示
+// 旋转加载图标；不显示原因（issue #165 第四部分）。
+const scanDeviceStatusLabel = (status) => ({
+  available: t('ui.scan_device_status_available'),
+  unavailable: t('ui.scan_device_status_unavailable')
+}[status] || '')
+const scanDeviceStatusIcon = (status) => status === 'checking' ? 'i-lucide-loader-circle' : ''
+const scanDeviceStatusColor = (status) => ({
+  available: 'success',
+  unavailable: 'error',
+  checking: 'neutral'
+}[status] || 'neutral')
+
 const deviceItems = computed(() =>
   devices.value.map((d) => ({
     value: d.name,
-    label: d.model ? `${d.vendor || ''} ${d.model}`.trim() + ` — ${d.name}` : d.name
+    label: d.model ? `${d.vendor || ''} ${d.model}`.trim() + ` — ${d.name}` : d.name,
+    status: d.status || '',
+    statusLabel: scanDeviceStatusLabel(d.status),
+    statusIcon: scanDeviceStatusIcon(d.status)
   }))
 )
 
-const currentProbe = computed(() => {
-  const dev = form.value.device
-  if (!dev) return null
-  return deviceProbes.value[dev] || null
-})
+const currentDevice = computed(() => devices.value.find(d => d.name === form.value.device) || null)
+const currentDeviceStatus = computed(() => currentDevice.value?.status || '')
+const currentDeviceStatusLabel = computed(() => scanDeviceStatusLabel(currentDeviceStatus.value))
+const currentDeviceStatusIcon = computed(() => scanDeviceStatusIcon(currentDeviceStatus.value))
+const currentDeviceStatusColor = computed(() => scanDeviceStatusColor(currentDeviceStatus.value))
+const currentDeviceStatusVisible = computed(() => !!(currentDeviceStatusLabel.value || currentDeviceStatusIcon.value))
+const currentDeviceUnavailable = computed(() => currentDeviceStatus.value === 'unavailable')
 
 // 送稿器来源自动连扫,不需要逐页确认选项(与后端 isAdfSource 同语义)。
 const sourceIsAdf = computed(() => {
@@ -475,6 +523,8 @@ watch(formatItems, items => {
 })
 
 const loadingOptions = ref(false)
+// 选中设备不可用时不允许开始扫描（状态最多滞后一轮，用刷新按钮可立即更新）。
+const startDisabled = computed(() => !form.value.device || loadingOptions.value || scanActive.value || currentDeviceUnavailable.value)
 const nativePDF = ref(false)
 const needsPageCount = computed(() => form.value.format === 'pdf' && sourceIsAdf.value && !nativePDF.value)
 
@@ -532,64 +582,84 @@ function jobStatusColor(s) {
   }[s] || 'text-muted'
 }
 
+async function fetchScanDevices(force) {
+  // 挂载/轮询默认读服务端清单（立即返回）；点【刷新设备】才 force=1 重新发现。
+  const url = force ? '/api/scan/devices?force=1' : '/api/scan/devices'
+  const resp = await apiFetch(url, {}, () => emit('logout'))
+  if (!resp.ok) throw new Error(await readError(resp))
+  const data = await resp.json()
+  return data.devices || []
+}
+
+function applyScanDevices(list) {
+  devices.value = list
+  if (!devices.value.some(d => d.name === form.value.device)) {
+    form.value.device = devices.value[0]?.name || ''
+    return true
+  }
+  return false
+}
+
 async function loadDevices(force = false) {
+  const request = ++devicesRequestSeq
   loadingDevices.value = true
-  // force=true 时同步清掉旧的探测缓存——用户手动刷新通常是"设备接线/开关刚变过",
-  // 老状态可能已经不准了。挂载时的默认加载走服务端缓存,不清 probe。
-  if (force) deviceProbes.value = {}
   try {
-    // 挂载时默认走服务端 TTL 缓存(issue #111 复测反馈:每次真调 scanimage -L 要 ~17s);
-    // 点【刷新设备】按钮时才 force=1 打穿缓存重新发现。
-    const url = force ? '/api/scan/devices?force=1' : '/api/scan/devices'
-    const resp = await apiFetch(url, {}, () => emit('logout'))
-    if (!resp.ok) throw new Error(await readError(resp))
-    const data = await resp.json()
-    devices.value = data.devices || []
-    if (!devices.value.some(d => d.name === form.value.device)) {
-      form.value.device = devices.value[0]?.name || ''
-    } else if (force) {
-      await loadOptions(form.value.device)
-      probeDevice(form.value.device)
-    }
+    const list = await fetchScanDevices(force)
+    if (request !== devicesRequestSeq) return
+    const changed = applyScanDevices(list)
+    // 刷新按钮会清空服务端的设备选项缓存，当前设备还在列表里时重新拉一次选项。
+    if (!changed && force) await loadOptions(form.value.device)
   } catch (e) {
-    toast.add({ title: t('ui.could_not_load_devices'), description: e.message, color: 'error', icon: 'i-lucide-x-circle' })
+    if (request === devicesRequestSeq) {
+      toast.add({ title: t('ui.could_not_load_devices'), description: e.message, color: 'error', icon: 'i-lucide-x-circle' })
+    }
   } finally {
     loadingDevices.value = false
   }
 }
 
-async function probeDevice(device) {
-  if (!device) return
-  // 命中缓存:已 healthy/unhealthy 的设备不重复探。用户可以刷新设备列表来清空。
-  const cached = deviceProbes.value[device]
-  if (cached && cached.state !== 'probing') return
-  deviceProbes.value = { ...deviceProbes.value, [device]: { state: 'probing', detail: '' } }
+// 页面可见期间每 5 秒拉一次设备清单；状态的推进由服务端清单模型驱动。
+async function pollDevices() {
+  if (devicePollBusy || loadingDevices.value) return
+  const request = ++devicesRequestSeq
+  devicePollBusy = true
   try {
-    const resp = await apiFetch(
-      `/api/scan/devices/probe?device=${encodeURIComponent(device)}`,
-      {},
-      () => emit('logout')
-    )
-    if (!resp.ok) {
-      // 接口级失败(设备已消失、scanimage 异常等):当作 unhealthy 提示,不弹 toast。
-      const detail = await readError(resp)
-      deviceProbes.value = { ...deviceProbes.value, [device]: { state: 'unhealthy', detail } }
+    const list = await fetchScanDevices(false)
+    if (request !== devicesRequestSeq) return
+    applyScanDevices(list)
+  } catch (e) {
+    // 后台轮询失败静默处理，下一轮再试，避免每 5 秒弹一次错误提示。
+  } finally {
+    devicePollBusy = false
+  }
+}
+
+function stopDevicePolling() {
+  if (devicePollTimer) {
+    clearInterval(devicePollTimer)
+    devicePollTimer = null
+  }
+}
+
+function startDevicePolling() {
+  if (devicePollTimer) return
+  if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
+  devicePollTimer = setInterval(() => {
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+      stopDevicePolling()
       return
     }
-    const data = await resp.json()
-    deviceProbes.value = {
-      ...deviceProbes.value,
-      [device]: {
-        state: data.healthy ? 'healthy' : 'unhealthy',
-        detail: data.detail || ''
-      }
-    }
-  } catch (e) {
-    deviceProbes.value = {
-      ...deviceProbes.value,
-      [device]: { state: 'unhealthy', detail: e.message || t('ui.network_error') }
-    }
+    pollDevices()
+  }, DEVICE_POLL_INTERVAL_MS)
+}
+
+function handleVisibilityChange() {
+  if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+    stopDevicePolling()
+    return
   }
+  startDevicePolling()
+  pollDevices()
 }
 
 // 把设备上报的亮度/对比度整理成控件描述:range 用滑块,list 用下拉。
@@ -1048,13 +1118,16 @@ async function confirmDelete(rec) {
   }
 }
 
-// 设备切换时刷新参数(可能改变可用的 source),并异步探一次可用性(issue #111 复测反馈)
+// 设备切换时刷新参数（可能改变可用的 source / mode / 亮度对比度）。
 watch(() => form.value.device, (dev) => {
   loadOptions(dev)
-  probeDevice(dev)
 }, { flush: 'sync' })
 
 onMounted(async () => {
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', handleVisibilityChange)
+  }
+  startDevicePolling()
   await Promise.all([loadDevices(), loadRecords()])
   // 刷新恢复:续接上次未结束的扫描任务(逐页确认等待期会持续较久)。
   const saved = localStorage.getItem(ACTIVE_SCAN_JOB_KEY)
@@ -1082,6 +1155,10 @@ onMounted(async () => {
 })
 onBeforeUnmount(() => {
   clearTimer()
+  stopDevicePolling()
+  if (typeof document !== 'undefined') {
+    document.removeEventListener('visibilitychange', handleVisibilityChange)
+  }
   releasePreviewUrl()
 })
 </script>

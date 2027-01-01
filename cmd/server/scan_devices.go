@@ -19,6 +19,12 @@ type ScanDevice struct {
 	Vendor string `json:"vendor,omitempty"`
 	Model  string `json:"model,omitempty"`
 	Kind   string `json:"kind,omitempty"`
+	// Status 是设备可用性状态（issue #165 第四部分）：available / unavailable /
+	// checking / unknown。由服务端内存里的已知设备清单维护；未经清单直通的旧
+	// 路径不填，响应里省略该字段。
+	Status string `json:"status,omitempty"`
+	// CheckedAt 是上次完成可用性检查的时间（RFC3339），没有则为空。
+	CheckedAt string `json:"checkedAt,omitempty"`
 }
 
 // ScanOption 描述某台设备一项参数的可选值。value 类型统一为字符串,
@@ -49,8 +55,8 @@ func listScanDevices(ctx context.Context) ([]ScanDevice, string, error) {
 }
 
 // listScanDevicesWithForce 是 listScanDevices 的带 force 版本。
-// 分体部署时只有用户点「刷新设备」(force=true) 才让 agent 重新发现并清空
-// 设备选项缓存；普通缓存过期刷新请求 agent 的 devices，不清选项缓存。
+// 分体部署时把 force 原样转给 agent：只有用户点「刷新设备」(force=true) 才让
+// agent 重新发现并清空设备选项缓存；普通请求转给 agent 的 devices，不清选项缓存。
 func listScanDevicesWithForce(ctx context.Context, force bool) ([]ScanDevice, string, error) {
 	// -q 只输出设备行,不输出"searching..." 之类的进度提示。
 	// 部分 SANE 版本 -q 与 -L 组合仍会打印发现进度到 stderr,不影响 stdout 解析。
