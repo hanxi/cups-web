@@ -149,3 +149,13 @@ test('a DOCX without declared families can still use a supplemental face', async
   assert.equal(await supplement(), true)
   assert.deepEqual(requests, ['./api/document-fonts', './api/document-fonts/extra.ttf'])
 })
+
+test('WASM cache key follows only the component digest', () => {
+  for (const version of ['first', 'second']) {
+    const search = `?v=${version}&wasm=abc`
+    const context = { self: { location: { search } }, URLSearchParams }
+    runInNewContext(script, context)
+    assert.equal(context.documentAsset('docconvert.wasm'), './docconvert/docconvert.wasm?sha256=abc')
+    assert.equal(context.documentAsset('wasm_exec.js'), './docconvert/wasm_exec.js' + search)
+  }
+})

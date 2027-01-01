@@ -10,7 +10,7 @@ Download addresses are tried in the order `GITHUB_PROXY` → the built-in public
 
 Under **Administration → Browser document conversion**, install in advance, disable automatic downloads, or pick a working address in the list beside the upload button. For an isolated network, open the address on a connected machine and transfer the original compressed file. Set `WASM_OFFLINE=true` to block all server downloads of this component. Manual upload remains available. Configure the reverse proxy to allow the displayed upload size and installation time.
 
-Both installation paths check the exact size and SHA-256 against the embedded manifest before an atomic rename. Keep `components/docconvert/<sha256>/` beside the SQLite database on persistent storage. Old versions remain available for rollbacks. Remove obsolete directories only after retiring the corresponding builds. If conversion is unavailable, Web asks before uploading a source document for server processing. Lite accepts prepared PDFs only.
+Both installation paths check the exact size and SHA-256 against the embedded manifest before an atomic rename. Keep `components/docconvert/<sha256>/` beside the SQLite database on persistent storage. When the digest stays the same across upgrades, the server reuses the installed file and browsers can reuse their cached copy. After verifying the current component at startup or installing it successfully, the server keeps the most recently used valid older component for rollback, based on directory modification time, and removes the remaining old components. If conversion is unavailable, Web asks before uploading a source document for server processing. Lite accepts prepared PDFs only.
 
 ## Document conversion
 

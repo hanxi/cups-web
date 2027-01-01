@@ -26,7 +26,14 @@ function documentAssetRevision() {
       throw error
     }
   }
-  return `?v=${hash.digest('hex')}`
+  const revision = `?v=${hash.digest('hex')}`
+  try {
+    const manifest = JSON.parse(readFileSync(new URL('./public/docconvert/wasm.json', import.meta.url), 'utf8'))
+    return `${revision}&wasm=${manifest.sha256}`
+  } catch (error) {
+    if (error.code === 'ENOENT') return revision
+    throw error
+  }
 }
 
 export default defineConfig({

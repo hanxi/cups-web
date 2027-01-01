@@ -15,6 +15,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/andybalholm/brotli"
 )
@@ -205,5 +206,78 @@ func TestComponentStatusListsCandidates(t *testing.T) {
 	}
 	if body.DownloadURL != c.url || len(body.DownloadURLs) != 3 || body.DownloadURLs[2] != c.url {
 		t.Fatalf("status = %+v", body)
+	}
+}
+
+func TestComponentRetentionAndImmutableCache(t *testing.T) {
+	c, data := componentFixture(t)
+	root := t.TempDir()
+	path := func(digest string) string { return filepath.Join(root, digest, "docconvert.wasm.br") }
+	c.path = path(c.SHA256)
+	seed := func(name, content string, stamp int64) string {
+		p := path(name)
+		if err := os.MkdirAll(filepath.Dir(p), 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(content), 0644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(filepath.Dir(p), time.Unix(stamp, 0), time.Unix(stamp, 0)); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	old := seed(fmt.Sprintf("%x", sha256.Sum256([]byte("old"))), "old", 1)
+	previous := seed(fmt.Sprintf("%x", sha256.Sum256([]byte("previous"))), "previous", 2)
+	broken := seed(strings.Repeat("a", 64), "broken", 3)
+	other := seed("other", "other", 4)
+	if err := c.install(strings.NewReader("invalid")); err == nil {
+		t.Fatal("accepted invalid component")
+	}
+	if _, err := os.Stat(old); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.install(bytes.NewReader(data)); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{previous, other, c.path} {
+		if _, err := os.Stat(p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, p := range []string{old, broken} {
+		if _, err := os.Stat(filepath.Dir(p)); !os.IsNotExist(err) {
+			t.Fatal(p, err)
+		}
+	}
+	for _, digest := range []string{"", "wrong", c.SHA256} {
+		w := httptest.NewRecorder()
+		c.serve(w, httptest.NewRequest("GET", "/docconvert/docconvert.wasm?sha256="+digest, nil))
+		if digest == "wrong" {
+			if w.Code != http.StatusConflict || w.Header().Get("Cache-Control") != "no-store" {
+				t.Fatal(w.Code, w.Header())
+			}
+			continue
+		}
+		if w.Code != http.StatusOK || strings.Contains(w.Header().Get("Cache-Control"), "immutable") != (digest == c.SHA256) {
+			t.Fatal(digest, w.Header())
+		}
+	}
+
+	// After a rollback, the next upgrade should keep the rolled-back version.
+	rollback := &wasmComponent{path: previous, wasmManifest: wasmManifest{SHA256: filepath.Base(filepath.Dir(previous)), Size: 8}}
+	if !rollback.installed() {
+		t.Fatal("rollback component unavailable")
+	}
+	stamp := time.Unix(10, 0)
+	if err := os.Chtimes(filepath.Dir(c.path), stamp, stamp); err != nil {
+		t.Fatal(err)
+	}
+	rollback.prune()
+	next := seed(fmt.Sprintf("%x", sha256.Sum256([]byte("next"))), "next", 20)
+	upgraded := &wasmComponent{path: next, wasmManifest: wasmManifest{SHA256: filepath.Base(filepath.Dir(next)), Size: 4}}
+	upgraded.prune()
+	if !rollback.installed() || !upgraded.installed() || c.installed() {
+		t.Fatal("unexpected components after rollback and upgrade")
 	}
 }

@@ -4,6 +4,10 @@ let nextFontDescriptor = 3;
 const revision = self.location.search
 
 function documentAsset(name) {
+  if (name === 'docconvert.wasm') {
+    const digest = new URLSearchParams(revision).get('wasm')
+    if (digest) return './docconvert/docconvert.wasm?sha256=' + digest
+  }
   return './docconvert/' + name + revision
 }
 

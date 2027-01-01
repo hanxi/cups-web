@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -81,6 +82,9 @@ func newWASMComponent(data string) (*wasmComponent, error) {
 		}},
 	}
 	c.urls = githubDownloadURLs(c.url)
+	if c.installed() {
+		c.prune()
+	}
 	return c, nil
 }
 
@@ -149,7 +153,11 @@ func (c *wasmComponent) install(src io.Reader) error {
 	if closeErr != nil {
 		return closeErr
 	}
-	return os.Rename(file.Name(), c.path)
+	if err := os.Rename(file.Name(), c.path); err != nil {
+		return err
+	}
+	c.prune()
+	return nil
 }
 
 // candidates returns the addresses to try. A component built by hand (tests,
@@ -309,11 +317,90 @@ func (c *wasmComponent) upload(w http.ResponseWriter, r *http.Request) {
 }
 
 func (c *wasmComponent) serve(w http.ResponseWriter, r *http.Request) {
+	digest := r.URL.Query().Get("sha256")
+	if digest != "" && digest != c.SHA256 {
+		w.Header().Set("Cache-Control", "no-store")
+		writeJSONError(w, http.StatusConflict, "document component changed; reload the page")
+		return
+	}
 	f, err := c.open()
 	if err != nil {
 		writeJSONError(w, 404, "document component not installed")
 		return
 	}
-	w.Header().Set("Cache-Control", "private, max-age=86400")
+	if digest != "" {
+		w.Header().Set("Cache-Control", "private, max-age=31536000, immutable")
+	} else {
+		w.Header().Set("Cache-Control", "private, max-age=86400")
+	}
 	server.ServeWASM(w, r, f)
+}
+
+// prune runs only after verifying the current component. Refresh its directory
+// timestamp so a rollback also counts as the most recent use.
+func (c *wasmComponent) prune() {
+	current := filepath.Dir(c.path)
+	dirInfo, err := os.Lstat(current)
+	if err != nil || !dirInfo.IsDir() || filepath.Base(current) != c.SHA256 {
+		return
+	}
+	if info, err := os.Lstat(c.path); err != nil || !info.Mode().IsRegular() {
+		return
+	}
+	now := time.Now()
+	if err := os.Chtimes(current, now, now); err != nil {
+		log.Printf("touch WASM component: %v", err)
+	}
+	root := filepath.Dir(current)
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		log.Printf("list WASM components: %v", err)
+		return
+	}
+	var old []fs.FileInfo
+	for _, entry := range entries {
+		name := entry.Name()
+		if !entry.IsDir() || name == c.SHA256 || len(name) != sha256.Size*2 || name != strings.ToLower(name) {
+			continue
+		}
+		if _, err := hex.DecodeString(name); err != nil {
+			continue
+		}
+		info, err := entry.Info()
+		if err != nil {
+			continue
+		}
+		file, err := os.Lstat(filepath.Join(root, name, "docconvert.wasm.br"))
+		if err == nil && file.Mode().IsRegular() {
+			old = append(old, info)
+		}
+	}
+	slices.SortStableFunc(old, func(a, b fs.FileInfo) int { return b.ModTime().Compare(a.ModTime()) })
+	kept := false
+	for _, info := range old {
+		dir := filepath.Join(root, info.Name())
+		path := filepath.Join(dir, "docconvert.wasm.br")
+		if !kept {
+			f, err := os.Open(path)
+			if err != nil {
+				continue
+			}
+			h := sha256.New()
+			n, err := io.Copy(h, io.LimitReader(f, (64<<20)+1))
+			f.Close()
+			if err != nil {
+				continue
+			}
+			if n > 0 && n <= 64<<20 && hex.EncodeToString(h.Sum(nil)) == info.Name() {
+				kept = true
+				continue
+			}
+		}
+		// Never recursively delete a directory that may contain unrelated files.
+		if err := os.Remove(path); err != nil {
+			log.Printf("remove old WASM component: %v", err)
+			continue
+		}
+		_ = os.Remove(dir)
+	}
 }
