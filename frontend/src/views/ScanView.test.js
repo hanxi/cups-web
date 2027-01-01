@@ -1,11 +1,55 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { setupComponent } from '../component-fixture.js'
+import { readFileSync } from 'node:fs'
+import { runInNewContext } from 'node:vm'
+import { parse, compileScript } from '@vue/compiler-sfc'
+import * as vue from 'vue'
+import { i18n } from '../i18n.js'
 
-function scanner(t) {
+// 组件夹具的 localStorage 是空实现,这里换成每个测试独立的可持久化存储,
+// 这样能验证「提交后记住 / 刷新后恢复」,又不会让测试互相影响。
+function createStorage() {
+  const data = new Map()
+  return {
+    data,
+    getItem: key => data.get(key) ?? null,
+    setItem: (key, value) => { data.set(key, String(value)) },
+    removeItem: key => { data.delete(key) },
+    clear: () => { data.clear() }
+  }
+}
+
+function setupScanView(apiFetch, localStorage = createStorage()) {
+  const { descriptor } = parse(readFileSync(new URL('./ScanView.vue', import.meta.url), 'utf8'))
+  const script = compileScript(descriptor, { id: 'scan-view-test' }).content
+  const imports = Object.fromEntries([...script.matchAll(/^import (.+?) from .+$/gm)].flatMap(([, names]) => {
+    if (names.startsWith('{')) return names.slice(1, -1).split(',').map(s => [s.trim().split(' as ').at(-1), () => {}])
+    return [[names, {}]]
+  }))
+  const context = {
+    ...imports, ...vue,
+    useI18n: () => i18n.global,
+    useToast: () => ({ add() {}, clear() {} }),
+    onMounted() {}, onUnmounted() {}, onBeforeUnmount() {},
+    localStorage,
+    window: { innerWidth: 1024 },
+    URL, File, Blob, FormData, setTimeout, clearTimeout,
+    apiFetch
+  }
+  const component = runInNewContext(
+    script.replace(/^import .*$/gm, '').replace('export default', 'const component =') + '\ncomponent',
+    context
+  )
+  const props = vue.reactive(Object.fromEntries(Object.entries(component.props || {}).map(([k, v]) => [k, typeof v.default === 'function' ? v.default() : v.default])))
+  const scope = vue.effectScope()
+  const state = scope.run(() => component.setup(props, { expose() {}, emit() {} }))
+  return { state, scope }
+}
+
+function scanner(t, { storage = createStorage(), jobStatus = 409 } = {}) {
   const requests = []
   const jobs = []
-  const { state, scope } = setupComponent('views/ScanView.vue', async (url, init) => {
+  const { state, scope } = setupScanView(async (url, init) => {
     if (url.startsWith('/api/scan/options')) {
       const pending = Promise.withResolvers()
       requests.push(pending)
@@ -13,15 +57,23 @@ function scanner(t) {
     }
     if (url === '/api/scan/jobs') {
       jobs.push(JSON.parse(init.body))
-      // Stop before polling so each submission can be tested independently.
-      return { ok: false, status: 409 }
+      // 非 2xx 模拟提交失败;2xx 返回 jobId,测试结束前用 clearTimer 停掉轮询。
+      if (jobStatus < 200 || jobStatus >= 300) return { ok: false, status: jobStatus }
+      return {
+        ok: true,
+        status: jobStatus,
+        json: async () => ({ jobId: `job-${jobs.length}`, filename: 'scan.pdf' })
+      }
     }
     return { ok: true, json: async () => ({ healthy: true }) }
+  }, storage)
+  t.after(() => {
+    state.clearTimer?.()
+    scope.stop()
   })
-  t.after(() => scope.stop())
   const form = state.form.value
   form.format = 'pdf'
-  return { state, form, requests, jobs }
+  return { state, form, requests, jobs, storage }
 }
 
 const ready = () => new Promise(resolve => setImmediate(resolve))
@@ -39,6 +91,30 @@ const level = (name) => ({ name, type: 'range', min: '1', max: '11', step: '1', 
 
 const modeList = (values, defaultValue) => ({
   name: 'mode', type: 'list', values, ...(defaultValue ? { default: defaultValue } : {})
+})
+
+// 记忆功能的设备选项:包含来源默认值、分辨率档位默认值、模式和亮度/对比度。
+const fullOptions = ({
+  sources = ['ADF', 'Flatbed'],
+  sourceDefault = 'ADF',
+  resolutions = ['150', '300'],
+  resolutionDefault = '150',
+  modes = ['Color', 'Gray'],
+  modeDefault = 'Color',
+  formats = ['png', 'jpeg', 'pdf'],
+  adfValues,
+  brightness = level('brightness'),
+  contrast = level('contrast')
+} = {}) => ({
+  ok: true,
+  json: async () => ({ options: {
+    source: { type: 'list', values: sources, default: sourceDefault },
+    resolution: { type: 'list', values: resolutions, default: resolutionDefault },
+    format: { type: 'list', values: formats, ...(adfValues ? { adfValues } : {}) },
+    mode: modeList(modes, modeDefault),
+    brightness,
+    contrast
+  } })
 })
 
 test('only the latest options apply after A → B → A, including late failures', async t => {
@@ -218,4 +294,204 @@ test('level values are sent only when changed, and contrast is skipped for line 
   await state.startScan()
   assert.equal(jobs[2].brightness, 8)
   assert.equal('contrast' in jobs[2], false)
+})
+
+test('a successful scan remembers its settings and restores them after a reload (7.1-1)', async t => {
+  const storage = createStorage()
+  const first = scanner(t, { storage, jobStatus: 202 })
+  first.form.device = 'A'
+  first.requests[0].resolve(fullOptions())
+  await ready()
+  first.form.mode = 'Gray'
+  first.form.resolution = '150'
+  first.form.source = 'Flatbed'
+  first.form.format = 'pdf'
+  first.form.manualPages = true
+  first.state.setLevel('brightness', 8)
+  first.state.setLevel('contrast', 3)
+  await first.state.startScan()
+  assert.equal(first.jobs.length, 1)
+  assert.deepEqual({
+    mode: first.jobs[0].mode,
+    resolution: first.jobs[0].resolution,
+    source: first.jobs[0].source,
+    format: first.jobs[0].format,
+    manual: first.jobs[0].manual,
+    brightness: first.jobs[0].brightness,
+    contrast: first.jobs[0].contrast
+  }, {
+    mode: 'Gray',
+    resolution: '150',
+    source: 'Flatbed',
+    format: 'pdf',
+    manual: true,
+    brightness: 8,
+    contrast: 3
+  })
+
+  const reloaded = scanner(t, { storage, jobStatus: 409 })
+  reloaded.form.mode = 'Color'
+  reloaded.form.resolution = '300'
+  reloaded.form.source = 'ADF'
+  reloaded.form.format = 'png'
+  reloaded.form.manualPages = false
+  reloaded.form.device = 'A'
+  reloaded.requests[0].resolve(fullOptions())
+  await ready()
+  assert.equal(reloaded.form.mode, 'Gray')
+  assert.equal(reloaded.form.resolution, '150')
+  assert.equal(reloaded.form.source, 'Flatbed')
+  assert.equal(reloaded.form.format, 'pdf')
+  assert.equal(reloaded.form.manualPages, true)
+  assert.equal(reloaded.form.brightness, 8)
+  assert.equal(reloaded.form.contrast, 3)
+})
+
+test('each device keeps its own remembered settings (7.1-2)', async t => {
+  const storage = createStorage()
+  const deviceA = scanner(t, { storage, jobStatus: 202 })
+  deviceA.form.device = 'A'
+  deviceA.requests[0].resolve(fullOptions())
+  await ready()
+  deviceA.form.mode = 'Gray'
+  deviceA.form.resolution = '150'
+  deviceA.form.source = 'Flatbed'
+  deviceA.form.format = 'pdf'
+  deviceA.form.manualPages = true
+  deviceA.state.setLevel('brightness', 8)
+  deviceA.state.setLevel('contrast', 3)
+  await deviceA.state.startScan()
+
+  const deviceB = scanner(t, { storage, jobStatus: 202 })
+  deviceB.form.device = 'B'
+  deviceB.requests[0].resolve(fullOptions())
+  await ready()
+  deviceB.form.mode = 'Color'
+  deviceB.form.resolution = '300'
+  deviceB.form.source = 'ADF'
+  deviceB.form.format = 'jpeg'
+  deviceB.form.manualPages = false
+  deviceB.state.setLevel('brightness', 6)
+  deviceB.state.setLevel('contrast', 7)
+  await deviceB.state.startScan()
+
+  const reloaded = scanner(t, { storage, jobStatus: 409 })
+  reloaded.form.device = 'A'
+  reloaded.requests[0].resolve(fullOptions())
+  await ready()
+  assert.equal(reloaded.form.mode, 'Gray')
+  assert.equal(reloaded.form.resolution, '150')
+  assert.equal(reloaded.form.source, 'Flatbed')
+  assert.equal(reloaded.form.format, 'pdf')
+  assert.equal(reloaded.form.manualPages, true)
+  assert.equal(reloaded.form.brightness, 8)
+  assert.equal(reloaded.form.contrast, 3)
+
+  reloaded.form.device = 'B'
+  reloaded.requests[1].resolve(fullOptions())
+  await ready()
+  assert.equal(reloaded.form.mode, 'Color')
+  assert.equal(reloaded.form.resolution, '300')
+  assert.equal(reloaded.form.source, 'ADF')
+  assert.equal(reloaded.form.format, 'jpeg')
+  assert.equal(reloaded.form.manualPages, false)
+  assert.equal(reloaded.form.brightness, 6)
+  assert.equal(reloaded.form.contrast, 7)
+})
+
+test('remembered values outside the current device capabilities use device defaults (7.1-3)', async t => {
+  const storage = createStorage()
+  const first = scanner(t, { storage, jobStatus: 202 })
+  first.form.device = 'A'
+  first.requests[0].resolve(fullOptions({ modes: ['Color', 'Gray', 'Lineart'], modeDefault: 'Color' }))
+  await ready()
+  first.form.mode = 'Lineart'
+  first.form.source = 'Flatbed'
+  first.form.resolution = '300'
+  first.state.setLevel('brightness', 10)
+  first.state.setLevel('contrast', 10)
+  await first.state.startScan()
+  assert.equal(first.jobs[0].brightness, 10)
+
+  const reloaded = scanner(t, { storage, jobStatus: 409 })
+  reloaded.form.device = 'A'
+  reloaded.requests[0].resolve(fullOptions({
+    sources: ['ADF'],
+    sourceDefault: 'ADF',
+    resolutions: ['150'],
+    resolutionDefault: '150',
+    modes: ['Color', 'Gray'],
+    modeDefault: 'Color',
+    brightness: { name: 'brightness', type: 'range', min: '1', max: '5', step: '1', default: '3' },
+    contrast: { name: 'contrast', type: 'range', min: '1', max: '5', step: '1', default: '4' }
+  }))
+  await ready()
+  assert.equal(reloaded.form.mode, 'Color')
+  assert.equal(reloaded.form.source, 'ADF')
+  assert.equal(reloaded.form.brightness, 3)
+  assert.equal(reloaded.form.contrast, 4)
+})
+
+test('settings are not written when the job request does not return 202 (7.1-4)', async t => {
+  for (const jobStatus of [409, 200]) {
+    const storage = createStorage()
+    const view = scanner(t, { storage, jobStatus })
+    view.form.device = 'A'
+    view.requests[0].resolve(fullOptions())
+    await ready()
+    view.form.mode = 'Gray'
+    view.form.resolution = '150'
+    view.form.source = 'Flatbed'
+    view.state.setLevel('brightness', 8)
+    await view.state.startScan()
+    assert.equal(view.jobs.length, 1)
+    assert.equal(
+      Array.from(storage.data.keys()).some(key => key.startsWith('scan_settings_last:')),
+      false,
+      `status ${jobStatus} must not remember settings`
+    )
+  }
+})
+
+test('a custom resolution is remembered and restored as a custom value (7.1-1)', async t => {
+  const storage = createStorage()
+  const first = scanner(t, { storage, jobStatus: 202 })
+  first.form.device = 'A'
+  first.requests[0].resolve(fullOptions({ resolutions: ['150'], resolutionDefault: '150' }))
+  await ready()
+  first.form.resolution = 'custom'
+  first.state.customResolution.value = '250'
+  await first.state.startScan()
+  assert.equal(first.jobs[0].resolution, '250')
+
+  const reloaded = scanner(t, { storage, jobStatus: 409 })
+  reloaded.form.device = 'A'
+  reloaded.requests[0].resolve(fullOptions({ resolutions: ['150'], resolutionDefault: '150' }))
+  await ready()
+  assert.equal(reloaded.form.resolution, 'custom')
+  assert.equal(reloaded.state.customResolution.value, '250')
+})
+
+test('a remembered format still has to be allowed for the current source (7.1-1)', async t => {
+  const storage = createStorage()
+  const first = scanner(t, { storage, jobStatus: 202 })
+  first.form.device = 'A'
+  first.requests[0].resolve(fullOptions())
+  await ready()
+  first.form.source = 'Flatbed'
+  first.form.format = 'jpeg'
+  first.form.manualPages = true
+  await first.state.startScan()
+
+  const reloaded = scanner(t, { storage, jobStatus: 409 })
+  reloaded.form.device = 'A'
+  reloaded.requests[0].resolve(fullOptions({
+    sources: ['ADF'],
+    sourceDefault: 'ADF',
+    adfValues: ['png', 'jpeg']
+  }))
+  await ready()
+  assert.equal(reloaded.form.source, 'ADF')
+  assert.equal(reloaded.form.format, 'jpeg')
+  assert.equal(reloaded.form.manualPages, true)
 })
