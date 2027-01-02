@@ -28,12 +28,14 @@ export function snapshot(queues) {
     ({ name, info, location, shared, device, makeAndModel, default: isDefault })) }
 }
 
+const queueName = /^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,126}$/
+
 export function parseSnapshot(text) {
   const data = JSON.parse(text)
   const names = new Set()
   if (data?.version !== 1 || !Array.isArray(data.queues) || !data.queues.length) throw Error()
   for (const q of data.queues) {
-    if (!q || typeof q.name !== 'string' || !/^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,126}$/.test(q.name)
+    if (!q || typeof q.name !== 'string' || !queueName.test(q.name)
       || names.has(q.name.toLowerCase()) || ['info','location','device','makeAndModel'].some(k => typeof q[k] !== 'string')
       || (q.shared !== undefined && typeof q.shared !== 'boolean') || typeof q.default !== 'boolean'
       || (q.device && (!/^(usb|ipps?|socket|lpd):\/\//.test(q.device) || q.device.includes('@')))) throw Error()
@@ -41,4 +43,17 @@ export function parseSnapshot(text) {
   }
   // Drop unexpected fields before constructing any mutation.
   return snapshot(data.queues).queues
+}
+
+export function bindingOptions(queue, queues, devices, allowSwap) {
+  const base = usbBase(queue.device)
+  const canSwap = allowSwap && queueName.test(queue.name) && queue.port && connection(queue, devices) === 'online' &&
+    !bindingOwner(queue.device, queues, queue.name)
+  return [...new Set(devices)].filter(d => usbPort(d) && usbBase(d) === base && d !== queue.device).map(device => {
+    const owner = bindingOwner(device, queues, queue.name)
+    const swap = !!(canSwap && owner?.device === device && queueName.test(owner.name) &&
+      owner.name.toLowerCase() !== queue.name.toLowerCase() && connection(owner, devices) === 'online' &&
+      !bindingOwner(device, queues, owner.name))
+    return { device, owner, swap }
+  })
 }

@@ -16,7 +16,8 @@ Open **Administration → Printer management** as an administrator. Upgrade Web 
 ### Replacing a USB hub
 
 1. Connect all devices, refresh status and check sockets and queue names under **USB topology**. A missing device could also be unplugged or powered off.
-2. Choose **Rebind port** for one queue or **Rebind queues** for several. Only matching original USB URIs qualify. Select physical sockets manually and skip uncertain entries. Occupied ports are unavailable.
+2. Choose **Rebind port** for one queue or **Rebind queues** for several. Only matching original USB URIs qualify. Select physical sockets manually and skip uncertain entries. Batch rebinding only allows free ports.
+   - To swap ports, both printers must be online with exclusive bindings. In **Manage queue → Rebind port**, choose **⇄ Swap with** the other queue. Review both ports and pending jobs, then select **Swap and pause both**. Both queues pause before their device addresses change. If a write fails, the server attempts to restore the original bindings. Check both ports before resuming manually.
 3. Review old and new ports and pending jobs. The server rescans for each change and updates DeviceURI in place, preserving queue names, drivers, sharing and client connections. Each change has its own result. A failure leaves earlier successful changes in place.
 4. Changed queues stay paused. Verify media and pending jobs before resuming and testing each printer. If an update fails after pausing, refresh and check whether the queue is still paused.
 

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"os/exec"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -18,7 +19,7 @@ import (
 	"github.com/gorilla/mux"
 )
 
-const queueActionPath = "/drivers/manage/{name:[a-zA-Z0-9_][a-zA-Z0-9_.-]*}/{action:pause|resume|accept|reject|default|delete|bind|edit|test|restore}"
+const queueActionPath = "/drivers/manage/{name:[a-zA-Z0-9_][a-zA-Z0-9_.-]*}/{action:pause|resume|accept|reject|default|delete|bind|swap|edit|test|restore}"
 
 var queueMutation sync.Mutex
 
@@ -92,6 +93,7 @@ func queueOverview(w http.ResponseWriter, r *http.Request) {
 }
 
 type queueChange struct {
+	Peer     string `json:"peer"`
 	Previous string `json:"previous"`
 	Create   bool   `json:"create"`
 	Device   string `json:"device"`
@@ -198,6 +200,8 @@ func queueAction(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case errors.Is(err, errQueueInvalid):
 			writeJSONError(w, 409, "queue_changed")
+		case errors.Is(err, errSwapRollback):
+			writeJSONError(w, 502, "queue_swap_rollback")
 		case errors.Is(err, errQueueJobs):
 			writeJSONError(w, 409, "queue_jobs")
 		default:
@@ -215,6 +219,12 @@ func applyQueueChange(ctx context.Context, name, action string, c queueChange, e
 	run := func(tool string, args ...string) error { return exec.CommandContext(ctx, tool, args...).Run() }
 	previous, exists := existing[name]
 	switch action {
+	case "swap":
+		devices, err := usbDevices(ctx)
+		if err != nil {
+			return err
+		}
+		return swapQueuePorts(ctx, name, c, existing, devices)
 	case "pause":
 		return run("cupsdisable", name)
 	case "resume":
@@ -286,6 +296,60 @@ func applyQueueChange(ctx context.Context, name, action string, c queueChange, e
 		return run("lpadmin", args...)
 	}
 	return errQueueInvalid
+}
+
+var swapPeerName = regexp.MustCompile(`^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,126}$`)
+var errSwapRollback = errors.New("USB swap rollback failed")
+
+func swapQueuePorts(ctx context.Context, name string, c queueChange, existing map[string]string, devices []string) error {
+	base, from := splitUSBPort(c.Previous)
+	other, to := splitUSBPort(c.Device)
+	if !swapPeerName.MatchString(c.Peer) || strings.EqualFold(name, c.Peer) ||
+		existing[name] != c.Previous || existing[c.Peer] != c.Device ||
+		base != other || from == "" || to == "" || from == to {
+		return errQueueInvalid
+	}
+	// Both current bindings must be exclusive, including against unbound siblings.
+	if !validBinding(name, c.Previous, existing, devices) || !validBinding(c.Peer, c.Device, existing, devices) {
+		return errQueueInvalid
+	}
+	for _, uri := range []string{base, c.Previous, c.Device} {
+		first := slices.Index(devices, uri)
+		if first >= 0 && (uri == base || slices.Contains(devices[first+1:], uri)) {
+			return errQueueInvalid
+		}
+	}
+	for _, q := range []string{name, c.Peer} {
+		if err := exec.CommandContext(ctx, "cupsdisable", q).Run(); err != nil {
+			return err
+		}
+	}
+	set := func(ctx context.Context, q, uri string) error {
+		return exec.CommandContext(ctx, "lpadmin", "-p", q, "-v", uri).Run()
+	}
+	// A failed command may already have reached CUPS. Restore every attempted
+	// write, even after the browser disconnects. Never resume either queue.
+	err := set(ctx, name, c.Device)
+	attemptedPeer := err == nil
+	if attemptedPeer {
+		err = set(ctx, c.Peer, c.Previous)
+	}
+	if err == nil {
+		return nil
+	}
+	restore := func(q, uri string) error {
+		recovery, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		return set(recovery, q, uri)
+	}
+	var peerErr error
+	if attemptedPeer {
+		peerErr = restore(c.Peer, c.Device)
+	}
+	if restore(name, c.Previous) != nil || peerErr != nil {
+		return errSwapRollback
+	}
+	return err
 }
 
 func isRawQueue(ctx context.Context, name string) bool {

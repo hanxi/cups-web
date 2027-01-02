@@ -91,22 +91,38 @@
       </p>
     </div>
   </UCard>
-  <UModal v-model:open="shown" :dismissible="!busy" :close="busy ? false : undefined" :title="t(`queue.${action}`)">
+  <UModal v-model:open="shown" :dismissible="!busy" :close="busy ? false : undefined" :title="swapReview ? t('queue.swap') : t(`queue.${action}`)">
     <template #body>
       <div class="space-y-4">
-        <template v-if="action === 'bind'">
-          <p>{{ t('queue.bindHint') }}</p>
+        <template v-if="swapReview">
+          <div v-for="q in [current, peer]" :key="q.name" class="grid gap-2 rounded-lg border border-default p-3 sm:grid-cols-2 sm:items-center">
+            <div class="min-w-0 break-all">
+              <b>{{ q.name }}</b>
+              <p class="text-sm text-muted">{{ t('queue.online') }} · {{ t('queue.jobs', { count: q.jobs ?? '—' }) }}</p>
+            </div>
+            <div class="flex items-center gap-2" dir="ltr">
+              <span class="text-muted">{{ q.port }}</span>
+              <UIcon name="i-lucide-arrow-right" />
+              <UBadge>{{ q === current ? peer.port : current.port }}</UBadge>
+            </div>
+          </div>
+          <UAlert color="warning" icon="i-lucide-triangle-alert" :title="t('queue.swapPause')" :description="t('queue.swapCheck')" />
+          <p class="text-sm text-muted">{{ t('queue.swapKeep') }}</p>
+        </template>
+        <template v-else-if="action === 'bind'">
+          <p>{{ t(batch ? 'queue.batchHint' : 'queue.bindHint') }}</p>
           <div v-for="q in selected" :key="q.name" class="space-y-1">
             <b>{{ q.name }}</b> · {{ q.location }} · {{ t('queue.jobs', { count: q.jobs ?? '—' }) }}
             <p class="break-all text-xs text-muted" dir="ltr">{{ q.device }}</p>
+            <UBadge v-if="!review && q.port" color="neutral" dir="ltr">{{ q.port }}</UBadge>
             <select v-if="!review" v-model="targets[q.name]" class="w-full rounded-md border border-default bg-default p-2" :aria-label="q.name">
               <option value="">{{ t('queue.skip') }}</option>
-              <option v-for="d in candidates(q)" :key="d" :value="d" :disabled="!!bindingOwner(d, queues, q.name)">
-                {{ usbPort(d) }} {{ bindingOwner(d, queues, q.name)?.name }}
+              <option v-for="{ device, owner, swap } in options[q.name]" :key="device" :value="device" :disabled="!!owner && !swap">
+                {{ usbPort(device) }} · {{ owner ? t(swap ? 'queue.swapWith' : 'queue.occupiedBy', { name: owner.name }) : t('queue.freePort') }}
               </option>
             </select>
             <p v-else>{{ q.port }} → {{ usbPort(targets[q.name]) || t('queue.skip') }}</p>
-            <p v-if="!candidates(q).length" class="text-warning">{{ t('queue.noMatch') }}</p>
+            <p v-if="!options[q.name].length" class="text-warning">{{ t('queue.noMatch') }}</p>
           </div>
           <UAlert v-if="duplicate" color="error" :title="t('queue.duplicate')" />
         </template>
@@ -158,9 +174,9 @@
     </template>
     <template #footer>
       <div class="ms-auto flex gap-2">
-        <UButton color="neutral" variant="outline" :disabled="busy" @click="review ? review = false : shown = false">{{ t('ui.cancel') }}</UButton>
-        <UButton v-if="action !== 'manage'" :disabled="blocked" :loading="busy" :color="action === 'delete' ? 'error' : 'primary'" @click="submit">
-          {{ t(action === 'bind' && !review ? 'queue.review' : 'queue.confirm') }}
+        <UButton color="neutral" variant="outline" :disabled="busy" @click="review ? review = false : shown = false">{{ t(review ? 'queue.goBack' : 'ui.cancel') }}</UButton>
+        <UButton v-if="action !== 'manage'" :disabled="blocked" :loading="busy" :icon="swapReview ? 'i-lucide-arrow-left-right' : undefined" :color="swapReview ? 'warning' : action === 'delete' ? 'error' : 'primary'" @click="submit">
+          {{ t(swapReview ? 'queue.swapConfirm' : action === 'bind' && !review ? 'queue.review' : 'queue.confirm') }}
         </UButton>
       </div>
     </template>
@@ -171,7 +187,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { apiFetch, readError } from '../utils/api'
-import { bindingOwner, connection, parseSnapshot, snapshot, usbBase, usbPort } from '../utils/queues.js'
+import { bindingOptions, bindingOwner, connection, parseSnapshot, snapshot, usbBase, usbPort } from '../utils/queues.js'
 
 const props = defineProps({ section: String })
 const emit = defineEmits(['logout', 'add'])
@@ -190,7 +206,7 @@ const imported = ref([])
 const isUSB = q => q.device.startsWith('usb://')
 const status = q => connection(q, devices.value)
 const owner = d => bindingOwner(d, queues.value)
-const candidates = q => (devices.value || []).filter(d => usbPort(d) && usbBase(d) === usbBase(q.device) && d !== q.device)
+
 const affected = computed(() => queues.value.filter(q => ['missing','ambiguous'].includes(status(q))))
 const groups = computed(() => ({ all: queues.value, paused: queues.value.filter(q => q.state === 'paused'), checkFilter: affected.value }))
 const rows = computed(() => props.section === 'usb' ? affected.value : props.section === 'drivers' ? queues.value : groups.value[filter.value])
@@ -241,6 +257,12 @@ const refsForQueue = computed(() => {
 const form = ref({})
 const targets = ref(Object.create(null))
 const review = ref(false)
+const batch = ref(false)
+const options = computed(() => Object.fromEntries(selected.value.map(q =>
+  [q.name, bindingOptions(q, queues.value, devices.value, !batch.value)])))
+const peer = computed(() => action.value === 'bind' &&
+  options.value[current.value.name]?.find(o => o.swap && o.device === targets.value[current.value.name])?.owner)
+const swapReview = computed(() => review.value && !!peer.value)
 const problem = ref('')
 const tspl = ref(false)
 const link = ref('')
@@ -263,6 +285,7 @@ const blocked = computed(() => loading.value || busy.value || !checked.value ||
 
 function open(q, op = 'manage') {
   if (loading.value || busy.value) return
+  batch.value = false
   action.value = op
   selected.value = [q]
   targets.value = Object.create(null)
@@ -278,6 +301,7 @@ function open(q, op = 'manage') {
 
 function bind(list) {
   open(list[0], 'bind')
+  batch.value = true
   selected.value = list
   for (const q of list) targets.value[q.name] = ''
 }
@@ -320,9 +344,10 @@ async function submit() {
   busy.value = true
   results.value = []
   problem.value = ''
-  const op = action.value
+  const partner = peer.value
+  const op = partner ? 'swap' : action.value
   const list = op === 'bind' ? changes.value : selected.value
-  const payload = {}
+  const payload = partner ? { peer: partner.name, device: partner.device } : {}
   if (op === 'edit' || op === 'restore') {
     const { info, location, device, shared, model } = form.value
     Object.assign(payload, { info, location, device, shared, model })
@@ -344,6 +369,12 @@ async function submit() {
   shown.value = false
   await refresh()
   busy.value = false
+  if (partner) {
+    const failure = results.value[0].error
+    toast.add({ title: failure || t('queue.swapDone', { first: current.value.name, second: partner.name }),
+      color: failure ? 'warning' : 'success' })
+    return
+  }
   toast.add({ title: results.value.some(r => r.error) ? t('queue.partial') : t('queue.done'), color: results.value.some(r => r.error) ? 'warning' : 'success' })
 }
 

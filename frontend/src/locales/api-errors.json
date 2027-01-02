@@ -1548,6 +1548,10 @@
     "pattern": "^未找到 lpadmin 命令（需要 cups-client），无法添加打印机队列$"
   },
   {
+    "key": "api.queue_swap_rollback",
+    "pattern": "^queue_swap_rollback$"
+  },
+  {
     "key": "api.queue_failed",
     "pattern": "^queue_failed$"
   },
