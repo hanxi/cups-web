@@ -203,6 +203,10 @@ async function checkFixture(context, file, expectedPages, wasmDigest) {
     })
     await page.locator('input[type=file]').setInputFiles(fileURLToPath(new URL(file, corpus)))
     await page.getByRole('button', { name: 'Convert to PDF', exact: true }).click()
+    if (file === 'office/SampleDoc.docx') {
+      // The minimal image lacks Calibri and Arial Black. Preview waits for this choice.
+      await page.getByRole('dialog').getByRole('button', { name: ui.font_missing_keep_substitute, exact: true }).click()
+    }
     const pdf = await printPreview(page, expectedPages)
     await inspectPDF(pdf, async doc => {
       assert.equal(doc.numPages, expectedPages)
