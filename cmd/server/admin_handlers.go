@@ -344,34 +344,7 @@ func adminGetSettingsHandler(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// publicSettingsHandler 返回登录前也需要展示的少量前端可读设置：
-//   - customCss：登录页 / 主界面都会应用（Issue #57）。
-//   - guestMode：前端据此决定登录页是否自动登入访客（Issue #55）。
-//
-// 未登录用户也会命中这些设置，所以必须走公开接口而不是 /api/admin/settings。
-func publicSettingsHandler(w http.ResponseWriter, r *http.Request) {
-	var customCSS string
-	var guestMode int64
-	var preprocessCmd string
-	_ = appStore.WithTx(r.Context(), true, func(tx *sql.Tx) error {
-		if v, err := store.GetSettingString(r.Context(), tx, store.SettingCustomCSS, ""); err == nil {
-			customCSS = v
-		}
-		if v, err := store.GetSettingInt(r.Context(), tx, store.SettingGuestMode, 0); err == nil {
-			guestMode = v
-		}
-		if v, err := store.GetSettingString(r.Context(), tx, store.SettingUploadPreprocessCmd, ""); err == nil {
-			preprocessCmd = v
-		}
-		return nil
-	})
-	writeJSON(w, map[string]interface{}{
-		"customCss":           customCSS,
-		"guestMode":           guestMode != 0,
-		"preprocessAvailable": !webLite && strings.TrimSpace(preprocessCmd) != "",
-	})
-}
-
+// publicSettingsHandler 定义在 public_settings_handler.go。
 func adminUpdateSettingsHandler(w http.ResponseWriter, r *http.Request) {
 	var payload settingsPayload
 	if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {

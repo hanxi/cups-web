@@ -116,7 +116,8 @@
 import { useI18n } from 'vue-i18n'
 import { ref, computed, onMounted, watch, inject } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
-import { clearSessionCache, updateSessionCache } from './router'
+import { clearSessionCache, loadSession as loadSessionRequest } from './router'
+import { loadPublicSettings } from './utils/public-settings.js'
 import { navigateAfterSessionLoad } from './router/session.js'
 import { ar, en, zh_cn } from '@nuxt/ui/locale'
 import { capabilities } from './utils/auth-config.js'
@@ -134,7 +135,7 @@ const session = ref(null)
 const authConfig = inject('authConfig')
 const sessionLoaded = ref(false)
 const showSponsorModal = ref(false)
-// 二进制版本号：首次挂载时拉一次 /api/version（公开接口，不要求登录），
+// 二进制版本号：由公开配置（/api/public-settings 的 version 字段）提供，
 // 失败时保持空字符串，footer 上的版本号节点会被 v-if 隐藏，不影响布局。
 const appVersion = ref('')
 
@@ -194,33 +195,19 @@ const menuItems = computed(() => {
   return [nav, account]
 })
 
-async function loadVersion() {
+// 公开配置（版本号、自定义 CSS 等）与登录页、打印页共用 utils/public-settings.js
+// 的同一次请求；版本号属于可降级信息，自定义样式属于装饰性功能，失败都不阻塞主界面。
+async function loadPublicConfig() {
   try {
-    const resp = await fetch('/api/version', { credentials: 'include' })
-    if (resp.ok) {
-      const data = await resp.json()
-      if (data && typeof data.version === 'string') {
-        appVersion.value = data.version
-      }
+    const data = await loadPublicSettings()
+    if (data && typeof data.version === 'string') {
+      appVersion.value = data.version
     }
-  } catch (e) {
-    // 版本号展示属于可降级的信息，静默失败即可
-  }
-}
-
-// 自定义 CSS 注入（Issue #57）：管理员在设置里贴一段 CSS，登录前也应生效
-// （登录页也是应用的一部分），因此走公开接口。用 <style id="app-custom-css">
-// 作为幂等的注入点，保存后可以随时刷新样式而不用 reload 整页。
-async function loadCustomCSS() {
-  try {
-    const resp = await fetch('/api/public-settings')
-    if (!resp.ok) return
-    const data = await resp.json()
     if (data && typeof data.customCss === 'string') {
       applyCustomCSS(data.customCss)
     }
   } catch (e) {
-    // 自定义样式属于装饰性功能，接口挂了不该阻塞主界面
+    // 公开配置属于可降级信息，静默失败即可
   }
 }
 
@@ -234,22 +221,26 @@ function applyCustomCSS(css) {
   el.textContent = css || ''
 }
 
-async function loadSession() {
+// 路由守卫已经请求过 /api/session 时直接复用它的缓存/在途请求，
+// 首屏不再重复发一次。force=true 用于登录成功后强制刷新。
+let sessionRequest = 0
+async function loadSession(force = false) {
+  const request = ++sessionRequest
   try {
-    const resp = await fetch('/api/session', { credentials: 'include' })
-    const data = resp.ok ? await resp.json() : null
+    const data = await loadSessionRequest({ force })
+    // 期间若有更新的加载（例如登录成功后的强制刷新），旧结果不再生效。
+    if (request !== sessionRequest) return
     session.value = data
-    if (data) updateSessionCache(data)
     await navigateAfterSessionLoad(router, data)
   } catch (e) {
-    session.value = null
+    if (request === sessionRequest) session.value = null
   } finally {
-    sessionLoaded.value = true
+    if (request === sessionRequest) sessionLoaded.value = true
   }
 }
 
 function onLogin() {
-  loadSession()
+  loadSession(true)
 }
 
 function onLogout() {
@@ -276,7 +267,6 @@ function detectOS() {
 onMounted(() => {
   detectOS()
   loadSession()
-  loadVersion()
-  loadCustomCSS()
+  loadPublicConfig()
 })
 </script>

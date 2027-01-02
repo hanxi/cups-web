@@ -252,3 +252,64 @@ test('applying a preset updates the button and changing settings clears it witho
     setLanguage('en', {})
   }
 })
+
+// 首屏聚合（/api/print/bootstrap）直接带回预置列表时跳过组件自己的首次请求。
+function setupInitialPresets(props) {
+  const mounted = []
+  const requests = []
+  const compiled = compileScript(descriptor, { id: 'presets-initial-test' }).content
+  const component = runInNewContext(compiled
+    .replace(/^import .*$/gm, '')
+    .replace('export default', 'const component =') + '\ncomponent', {
+    ref: vue.ref,
+    computed: vue.computed,
+    watch: vue.watch,
+    onMounted: fn => mounted.push(fn),
+    useI18n: () => ({ t: i18n.global.t }),
+    useToast: () => ({ add: () => {} }),
+    apiFetch: async url => {
+      requests.push(url)
+      return { ok: true, json: async () => [] }
+    },
+    readError: async () => 'error',
+    samePrintSettings
+  })
+  const scope = vue.effectScope()
+  const state = scope.run(() => component.setup(vue.reactive(props), { expose: () => {}, emit: () => {} }))
+  return { state, mounted, requests, scope }
+}
+
+test('initial presets from bootstrap skip the first print-presets request', async () => {
+  const { state, mounted, requests, scope } = setupInitialPresets({
+    canManage: true,
+    canSetDefault: false,
+    defaultPreset: null,
+    initialPresets: [{ id: 1, name: 'Office', settings: {} }],
+    snapshot: () => ({})
+  })
+  try {
+    assert.equal(requests.length, 0)
+    assert.equal(state.presets.value.length, 1)
+    await mounted[0]()
+    assert.equal(requests.length, 0)
+  } finally {
+    scope.stop()
+  }
+})
+
+test('presets still load from the API when no initial list is supplied', async () => {
+  const { state, mounted, requests, scope } = setupInitialPresets({
+    canManage: true,
+    canSetDefault: false,
+    defaultPreset: null,
+    initialPresets: null,
+    snapshot: () => ({})
+  })
+  try {
+    await mounted[0]()
+    assert.deepEqual(requests, ['/api/print-presets'])
+    assert.equal(state.presets.value.length, 0)
+  } finally {
+    scope.stop()
+  }
+})

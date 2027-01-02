@@ -28,10 +28,11 @@ function setupScanView(apiFetch, localStorage = createStorage(), options = {}) {
   }))
   const mounted = []
   const beforeUnmount = []
+  const toastCalls = []
   const context = {
     ...imports, ...vue,
     useI18n: () => i18n.global,
-    useToast: () => ({ add() {}, clear() {} }),
+    useToast: () => ({ add(call) { toastCalls.push(call) }, clear() {} }),
     onMounted: options.runLifecycle ? fn => mounted.push(fn) : () => {},
     onUnmounted: options.runLifecycle ? fn => beforeUnmount.push(fn) : () => {},
     onBeforeUnmount: options.runLifecycle ? fn => beforeUnmount.push(fn) : () => {},
@@ -50,7 +51,7 @@ function setupScanView(apiFetch, localStorage = createStorage(), options = {}) {
   const props = vue.reactive(Object.fromEntries(Object.entries(component.props || {}).map(([k, v]) => [k, typeof v.default === 'function' ? v.default() : v.default])))
   const scope = vue.effectScope()
   const state = scope.run(() => component.setup(props, { expose() {}, emit() {} }))
-  return { state, scope, mounted, beforeUnmount }
+  return { state, scope, mounted, beforeUnmount, toastCalls }
 }
 
 function scanner(t, { storage = createStorage(), jobStatus = 409 } = {}) {
@@ -98,6 +99,13 @@ const level = (name) => ({ name, type: 'range', min: '1', max: '11', step: '1', 
 
 const modeList = (values, defaultValue) => ({
   name: 'mode', type: 'list', values, ...(defaultValue ? { default: defaultValue } : {})
+})
+
+// bootstrap 响应里的 options 字段就是 /api/scan/options 响应里的 options 对象。
+const optionsPayload = (sources = ['Flatbed'], dpi = '300', formats = ['png']) => ({
+  source: { type: 'list', values: sources, default: sources[0] },
+  resolution: { type: 'list', values: [dpi], default: dpi },
+  format: { type: 'list', values: formats }
 })
 
 // 记忆功能的设备选项:包含来源默认值、分辨率档位默认值、模式和亮度/对比度。
@@ -592,9 +600,26 @@ test('checking devices show a loading icon instead of text (7.2)', async t => {
 test('device polling stops while hidden and resumes when visible (7.2-8)', async t => {
   const doc = createVisibilityDocument('visible')
   const intervals = createFakeIntervals()
+  const bootstrapRequests = []
   const deviceRequests = []
+  const otherRequests = []
   const storage = createStorage()
   const fetchMock = async (url) => {
+    if (url === '/api/scan/bootstrap') {
+      bootstrapRequests.push(url)
+      return {
+        ok: true,
+        json: async () => ({
+          devices: [
+            { name: 'A', model: 'M1005', status: 'available' },
+            { name: 'B', model: 'M1005', status: 'unavailable' }
+          ],
+          records: [],
+          options: optionsPayload(['Flatbed'], '300'),
+          activeJob: null
+        })
+      }
+    }
     if (url === '/api/scan/devices' || url === '/api/scan/devices?force=1') {
       deviceRequests.push(url)
       return {
@@ -605,8 +630,15 @@ test('device polling stops while hidden and resumes when visible (7.2-8)', async
         ] })
       }
     }
-    if (url.startsWith('/api/scan/options')) return options(['Flatbed'], '300')
-    if (url === '/api/scan/records') return { ok: true, json: async () => ({ records: [] }) }
+    if (url.startsWith('/api/scan/options')) {
+      otherRequests.push(url)
+      return options(['Flatbed'], '300')
+    }
+    if (url === '/api/scan/records') {
+      otherRequests.push(url)
+      return { ok: true, json: async () => ({ records: [] }) }
+    }
+    otherRequests.push(url)
     return { ok: true, json: async () => ({}) }
   }
   const { state, scope, mounted } = setupScanView(fetchMock, storage, {
@@ -622,29 +654,36 @@ test('device polling stops while hidden and resumes when visible (7.2-8)', async
 
   for (const hook of mounted) await hook()
   await ready()
-  assert.equal(deviceRequests.length, 1)
+  // 首屏只发一次 bootstrap，默认设备的选项直接应用，不触发 watch 再拉 options。
+  assert.equal(bootstrapRequests.length, 1)
+  assert.equal(deviceRequests.length, 0)
+  assert.equal(otherRequests.length, 0)
+  assert.equal(state.form.value.device, 'A')
+  assert.equal(state.form.value.source, 'Flatbed')
+  assert.equal(state.deviceSources.value.includes('Flatbed'), true)
+  assert.equal(state.loadingOptions.value, false)
   assert.equal(intervals.entries.size, 1)
   assert.equal([...intervals.entries.values()][0].ms, 5000)
 
   intervals.tick()
   await ready()
-  assert.equal(deviceRequests.length, 2)
+  assert.equal(deviceRequests.length, 1)
 
   doc.visibilityState = 'hidden'
   doc.dispatch('visibilitychange')
   assert.equal(intervals.entries.size, 0)
   intervals.tick()
   await ready()
-  assert.equal(deviceRequests.length, 2)
+  assert.equal(deviceRequests.length, 1)
 
   doc.visibilityState = 'visible'
   doc.dispatch('visibilitychange')
   await ready()
   assert.equal(intervals.entries.size, 1)
-  assert.equal(deviceRequests.length, 3)
+  assert.equal(deviceRequests.length, 2)
   intervals.tick()
   await ready()
-  assert.equal(deviceRequests.length, 4)
+  assert.equal(deviceRequests.length, 3)
 })
 
 test('initial selection prefers available scanners and regrouping preserves selection', t => {
@@ -655,4 +694,206 @@ test('initial selection prefers available scanners and regrouping preserves sele
   state.applyScanDevices([{ name: 'A', status: 'available' }, { name: 'C', status: 'unavailable' }])
   assert.equal(form.device, 'C')
   assert.equal(state.startDisabled.value, true)
+})
+
+test('first screen uses one bootstrap request and resumes the saved active job', async t => {
+  const storage = createStorage()
+  storage.setItem('scan_active_job_id', 'savedJob1')
+  const intervals = createFakeIntervals()
+  const requests = []
+  const fetchMock = async (url) => {
+    requests.push(url)
+    if (url === '/api/scan/bootstrap?resume=savedJob1') {
+      return {
+        ok: true,
+        json: async () => ({
+          devices: [
+            { name: 'A', model: 'M1005', status: 'available' },
+            { name: 'B', model: 'M1005', status: 'unavailable' }
+          ],
+          records: [{ id: 1, filename: 'history.pdf', status: 'succeeded', format: 'pdf' }],
+          options: optionsPayload(['ADF', 'Flatbed'], '300', ['png', 'pdf']),
+          activeJob: {
+            id: 'savedJob1',
+            device: 'A',
+            mode: 'Color',
+            resolution: 300,
+            format: 'pdf',
+            status: 'awaiting_page',
+            pageCount: 2,
+            token: 'token1',
+            startedAt: '2027-01-01T00:00:00Z'
+          }
+        })
+      }
+    }
+    return { ok: true, json: async () => ({}) }
+  }
+  const { state, scope, mounted, toastCalls } = setupScanView(fetchMock, storage, {
+    runLifecycle: true,
+    setInterval: intervals.setInterval,
+    clearInterval: intervals.clearInterval
+  })
+  t.after(() => {
+    state.clearTimer?.()
+    state.stopDevicePolling?.()
+    scope.stop()
+  })
+
+  for (const hook of mounted) await hook()
+  await ready()
+
+  assert.deepEqual(requests, ['/api/scan/bootstrap?resume=savedJob1'])
+  assert.equal(state.devices.value.length, 2)
+  assert.equal(state.form.value.device, 'A')
+  assert.equal(state.records.value.length, 1)
+  assert.equal(state.records.value[0].filename, 'history.pdf')
+  assert.deepEqual(Array.from(state.deviceSources.value), ['ADF', 'Flatbed'])
+  assert.equal(state.form.value.source, 'ADF')
+  assert.equal(state.currentJob.value.id, 'savedJob1')
+  assert.equal(state.currentJob.value.status, 'awaiting_page')
+  assert.equal(state.currentJob.value.pageCount, 2)
+  assert.equal(storage.getItem('scan_active_job_id'), 'savedJob1')
+  assert.equal(toastCalls.some(call => call.title === i18n.global.t('ui.scan_resumed')), true)
+})
+
+test('bootstrap restores remembered settings for the default device (7.1-1)', async t => {
+  const storage = createStorage()
+  storage.setItem('scan_settings_last:A', JSON.stringify({
+    mode: 'Gray',
+    resolution: '150',
+    source: 'Flatbed',
+    format: 'pdf',
+    manualPages: true,
+    brightness: 8,
+    contrast: 3
+  }))
+  const intervals = createFakeIntervals()
+  const requests = []
+  const fetchMock = async (url) => {
+    requests.push(url)
+    if (url === '/api/scan/bootstrap') {
+      const payload = await fullOptions().json()
+      return {
+        ok: true,
+        json: async () => ({
+          devices: [{ name: 'A', model: 'M1005', status: 'available' }],
+          records: [],
+          options: payload.options,
+          activeJob: null
+        })
+      }
+    }
+    return { ok: true, json: async () => ({}) }
+  }
+  const { state, scope, mounted } = setupScanView(fetchMock, storage, {
+    runLifecycle: true,
+    setInterval: intervals.setInterval,
+    clearInterval: intervals.clearInterval
+  })
+  t.after(() => {
+    state.clearTimer?.()
+    state.stopDevicePolling?.()
+    scope.stop()
+  })
+
+  for (const hook of mounted) await hook()
+  await ready()
+
+  assert.deepEqual(requests, ['/api/scan/bootstrap'])
+  assert.equal(state.form.value.device, 'A')
+  assert.equal(state.form.value.mode, 'Gray')
+  assert.equal(state.form.value.resolution, '150')
+  assert.equal(state.form.value.source, 'Flatbed')
+  assert.equal(state.form.value.format, 'pdf')
+  assert.equal(state.form.value.manualPages, true)
+  assert.equal(state.form.value.brightness, 8)
+  assert.equal(state.form.value.contrast, 3)
+  assert.equal(state.loadingOptions.value, false)
+})
+
+test('bootstrap uses the available default device options without a second request (#173)', async t => {
+  const intervals = createFakeIntervals()
+  const requests = []
+  const fetchMock = async (url) => {
+    requests.push(url)
+    if (url === '/api/scan/bootstrap') {
+      return {
+        ok: true,
+        json: async () => ({
+          devices: [
+            { name: 'A', model: 'M1005', status: 'unavailable' },
+            { name: 'B', model: 'M1005', status: 'available' }
+          ],
+          records: [],
+          options: optionsPayload(['Flatbed'], '300'),
+          activeJob: null
+        })
+      }
+    }
+    return { ok: true, json: async () => ({}) }
+  }
+  const { state, scope, mounted } = setupScanView(fetchMock, createStorage(), {
+    runLifecycle: true,
+    setInterval: intervals.setInterval,
+    clearInterval: intervals.clearInterval
+  })
+  t.after(() => {
+    state.clearTimer?.()
+    state.stopDevicePolling?.()
+    scope.stop()
+  })
+
+  for (const hook of mounted) await hook()
+  await ready()
+
+  assert.deepEqual(requests, ['/api/scan/bootstrap'])
+  assert.equal(state.form.value.device, 'B')
+  assert.equal(state.form.value.source, 'Flatbed')
+  assert.equal(state.loadingOptions.value, false)
+  assert.deepEqual(
+    Array.from(state.deviceGroups.value, group => Array.from(group.slice(1), item => item.value)),
+    [['B'], ['A']]
+  )
+  assert.equal(state.startDisabled.value, false)
+})
+
+test('bootstrap without options falls back to the options endpoint for an unavailable device', async t => {
+  const intervals = createFakeIntervals()
+  const requests = []
+  const fetchMock = async (url) => {
+    requests.push(url)
+    if (url === '/api/scan/bootstrap') {
+      return {
+        ok: true,
+        json: async () => ({
+          devices: [{ name: 'A', model: 'M1005', status: 'unavailable' }],
+          records: [],
+          options: null,
+          activeJob: null
+        })
+      }
+    }
+    if (url.startsWith('/api/scan/options')) return options(['Flatbed'], '300')
+    return { ok: true, json: async () => ({}) }
+  }
+  const { state, scope, mounted } = setupScanView(fetchMock, createStorage(), {
+    runLifecycle: true,
+    setInterval: intervals.setInterval,
+    clearInterval: intervals.clearInterval
+  })
+  t.after(() => {
+    state.clearTimer?.()
+    state.stopDevicePolling?.()
+    scope.stop()
+  })
+
+  for (const hook of mounted) await hook()
+  await ready()
+
+  assert.deepEqual(requests, ['/api/scan/bootstrap', '/api/scan/options?device=A'])
+  assert.equal(state.form.value.device, 'A')
+  assert.equal(state.form.value.source, 'Flatbed')
+  assert.equal(state.currentDeviceUnavailable.value, true)
+  assert.equal(state.loadingOptions.value, false)
 })

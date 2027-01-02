@@ -55,22 +55,57 @@ const router = createRouter({
 // 缓存 session 信息，避免每次路由切换都请求 API
 let cachedSession = null
 let sessionChecked = false
+let sessionPromise = null
+// 每次清空/强制刷新缓存都递增，晚到的旧响应不能覆盖新状态。
+let sessionGeneration = 0
 
 // 提供方法清除缓存（登出时调用）
 export function clearSessionCache() {
   cachedSession = null
   sessionChecked = false
+  sessionPromise = null
+  sessionGeneration += 1
 }
 
 // 提供方法更新缓存（登录成功时调用）
 export function updateSessionCache(session) {
   cachedSession = session
   sessionChecked = true
+  sessionPromise = null
+  sessionGeneration += 1
 }
 
 // 提供方法获取缓存的 session
 export function getCachedSession() {
   return cachedSession
+}
+
+// 首屏（App.vue）与路由守卫共用同一次 /api/session 请求：查过就直接复用缓存，
+// 正在查则复用同一个 promise，避免两边各发一次。force=true 用于登录后刷新。
+export function loadSession({ force = false } = {}) {
+  if (force) clearSessionCache()
+  if (sessionChecked) return Promise.resolve(cachedSession)
+  if (!sessionPromise) {
+    const generation = sessionGeneration
+    sessionPromise = fetch('/api/session', { credentials: 'include' })
+      .then(async resp => {
+        const data = resp.ok ? await resp.json() : null
+        if (generation !== sessionGeneration) return cachedSession
+        cachedSession = data
+        sessionChecked = true
+        return data
+      })
+      .catch(() => {
+        if (generation !== sessionGeneration) return cachedSession
+        cachedSession = null
+        sessionChecked = true
+        return null
+      })
+      .finally(() => {
+        if (generation === sessionGeneration) sessionPromise = null
+      })
+  }
+  return sessionPromise
 }
 
 router.beforeEach(async (to, from, next) => {
@@ -82,19 +117,7 @@ router.beforeEach(async (to, from, next) => {
 
   // 检查 session
   if (!sessionChecked) {
-    try {
-      const resp = await fetch('/api/session', { credentials: 'include' })
-      if (resp.ok) {
-        cachedSession = await resp.json()
-        sessionChecked = true
-      } else {
-        cachedSession = null
-        sessionChecked = true
-      }
-    } catch (e) {
-      cachedSession = null
-      sessionChecked = true
-    }
+    await loadSession()
   }
 
   // 未登录，跳转到登录页

@@ -77,22 +77,9 @@ func registerPasskeyRoutes(api, protected *mux.Router) {
 }
 
 // AuthConfigHandler handles GET /api/auth/config（公开）。
+// 响应内容由 authConfigPayload 统一组装，/api/public-settings 的 authConfig 字段复用它。
 func AuthConfigHandler(w http.ResponseWriter, r *http.Request) {
-	caps := hardwareCapabilities(r.Context())
-	resp := map[string]any{
-		"passkeyEnabled": passkeyCfg.Enabled,
-		"oidcEnabled":    oidcCfg.Enabled,
-		"localDevices":   localDevicesAvailable(),
-		"capabilities": map[string]bool{
-			"nativeConversion": !webLite, "scheduledPrinting": !webLite,
-			"scanning": caps.Scanning, "driverManagement": caps.Drivers,
-		},
-	}
-	if oidcCfg.Enabled {
-		resp["localLogin"] = oidcCfg.LocalLogin
-		resp["oidcButtonText"] = oidcCfg.ButtonText
-	}
-	writeJSON(w, resp)
+	writeJSON(w, authConfigPayload(r.Context()))
 }
 
 // passkeyUser 把 store.User 适配为 webauthn.User，不改动 store 层结构体。

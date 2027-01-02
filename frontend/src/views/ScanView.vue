@@ -379,6 +379,8 @@ const DEVICE_POLL_INTERVAL_MS = 5000
 let devicePollTimer = null
 let devicesRequestSeq = 0
 let devicePollBusy = false
+// 首屏 bootstrap 已经带回默认设备的选项，默认选中设备时不再触发 watch 重新拉取。
+let suppressDeviceOptionsLoad = false
 
 // 刷新恢复:把当前未结束的 jobId 存本地,刷新后自动续接轮询。
 const ACTIVE_SCAN_JOB_KEY = 'scan_active_job_id'
@@ -595,10 +597,16 @@ async function fetchScanDevices(force) {
   return data.devices || []
 }
 
+// 首屏默认设备（#173）：优先可用设备，其次非不可用设备，最后第一台。
+// 与后端 bootstrap 的 defaultScanBootstrapDevice 规则一致，首屏选项才能直接复用。
+function defaultScanDeviceName(list) {
+  return (list.find(d => d.status === 'available') ?? list.find(d => d.status !== 'unavailable') ?? list[0])?.name || ''
+}
+
 function applyScanDevices(list) {
   devices.value = list
   if (!devices.value.some(d => d.name === form.value.device)) {
-    form.value.device = (list.find(d => d.status === 'available') ?? list.find(d => d.status !== 'unavailable') ?? list[0])?.name || ''
+    form.value.device = defaultScanDeviceName(list)
     return true
   }
   return false
@@ -784,8 +792,9 @@ function applyRememberedScanSettings(device) {
 }
 
 let optionsRequest = 0
-async function loadOptions(device) {
-  const request = ++optionsRequest
+
+// 清空上一台设备带来的选项状态；切换设备与首屏应用选项前共用。
+function resetDeviceOptions() {
   deviceSources.value = []
   deviceResolutionItems.value = null
   deviceModeValues.value = null
@@ -802,6 +811,79 @@ async function loadOptions(device) {
   adfFormats.value = []
   form.value.source = ''
   form.value.pages = 1
+}
+
+// 把设备选项响应应用到表单；/api/scan/options 与首屏 bootstrap 共用同一套逻辑。
+function applyScanOptions(device, opts = {}) {
+  adfFormats.value = opts.format?.adfValues || []
+  nativePDF.value = opts.format?.type === 'list' &&
+    !!opts.format.values?.some(v => v.trim().toLowerCase() === 'pdf')
+  if (opts.source?.type === 'list' && opts.source.values?.length) {
+    deviceSources.value = opts.source.values
+    form.value.source = opts.source.values.includes(opts.source.default)
+      ? opts.source.default : opts.source.values[0]
+  }
+  // 分辨率用设备上报档位(issue #114):list 型直接用枚举值,range 型取
+  // min/default/常用值/max 生成;拿不到或解析失败时回落默认档位。
+  const ro = opts.resolution
+  if (ro && ro.type === 'list' && ro.values?.length) {
+    deviceResolutionItems.value = ro.values.map((v) => ({
+      value: v,
+      isDefault: v === ro.default
+    }))
+  } else if (ro && ro.type === 'range') {
+    const min = Number(ro.min)
+    const max = Number(ro.max)
+    const def = Number(ro.default)
+    if (Number.isFinite(min) && Number.isFinite(max) && max > min) {
+      const picks = [...new Set(
+        [min, def, 150, 300, 600, max].filter((v) => Number.isFinite(v) && v >= min && v <= max)
+      )].sort((a, b) => a - b)
+      deviceResolutionItems.value = picks.map((v) => ({
+        value: String(v),
+        isDefault: v === def
+      }))
+    }
+  } else {
+    deviceResolutionItems.value = null
+  }
+  // 换设备后当前选中值可能不在新档位里,回落到设备默认或首项;自定义选择不受影响
+  const values = (deviceResolutionItems.value || DEFAULT_RESOLUTION_ITEMS.value).map((i) => i.value)
+  if (form.value.resolution !== 'custom' && !values.includes(form.value.resolution)) {
+    form.value.resolution = (ro && values.includes(String(ro.default))) ? String(ro.default) : values[0]
+  }
+  // 模式下拉按设备能力生成(issue #165):只列出设备真正支持的值,
+  // 当前选中值失效时回落到设备默认值,没有默认值就取第一项。
+  const mo = opts.mode
+  deviceModeValues.value = mo?.type === 'list' && mo.values?.length ? mo.values : null
+  const modeValues = modeItems.value.map((item) => item.value)
+  if (!modeValues.includes(form.value.mode)) {
+    form.value.mode = (mo?.default && modeValues.includes(mo.default)) ? mo.default : modeValues[0]
+  }
+  // 亮度/对比度只在设备上报可用范围时显示;没上报时请求里也不带这两个字段。
+  advancedOptions.value = {
+    brightness: parseLevelOption(opts.brightness),
+    contrast: parseLevelOption(opts.contrast)
+  }
+  for (const key of ['brightness', 'contrast']) {
+    const option = advancedOptions.value[key]
+    form.value[key] = option ? option.default : null
+  }
+  applyRememberedScanSettings(device)
+}
+
+// 直接用已随首屏返回的选项刷新表单（不会再发 /api/scan/options）。
+function applyLoadedScanOptions(device, opts) {
+  const request = ++optionsRequest
+  resetDeviceOptions()
+  loadingOptions.value = !!device
+  if (device) applyScanOptions(device, opts || {})
+  if (request === optionsRequest) loadingOptions.value = false
+}
+
+async function loadOptions(device) {
+  const request = ++optionsRequest
+  resetDeviceOptions()
   loadingOptions.value = !!device
   if (!device) return
   try {
@@ -809,62 +891,7 @@ async function loadOptions(device) {
     if (!resp.ok) return
     const data = await resp.json()
     if (request !== optionsRequest) return
-    const opts = data.options || {}
-    adfFormats.value = opts.format?.adfValues || []
-    nativePDF.value = opts.format?.type === 'list' &&
-      !!opts.format.values?.some(v => v.trim().toLowerCase() === 'pdf')
-    if (opts.source?.type === 'list' && opts.source.values?.length) {
-      deviceSources.value = opts.source.values
-      form.value.source = opts.source.values.includes(opts.source.default)
-        ? opts.source.default : opts.source.values[0]
-    }
-    // 分辨率用设备上报档位(issue #114):list 型直接用枚举值,range 型取
-    // min/default/常用值/max 生成;拿不到或解析失败时回落默认档位。
-    const ro = opts.resolution
-    if (ro && ro.type === 'list' && ro.values?.length) {
-      deviceResolutionItems.value = ro.values.map((v) => ({
-        value: v,
-        isDefault: v === ro.default
-      }))
-    } else if (ro && ro.type === 'range') {
-      const min = Number(ro.min)
-      const max = Number(ro.max)
-      const def = Number(ro.default)
-      if (Number.isFinite(min) && Number.isFinite(max) && max > min) {
-        const picks = [...new Set(
-          [min, def, 150, 300, 600, max].filter((v) => Number.isFinite(v) && v >= min && v <= max)
-        )].sort((a, b) => a - b)
-        deviceResolutionItems.value = picks.map((v) => ({
-          value: String(v),
-          isDefault: v === def
-        }))
-      }
-    } else {
-      deviceResolutionItems.value = null
-    }
-    // 换设备后当前选中值可能不在新档位里,回落到设备默认或首项;自定义选择不受影响
-    const values = (deviceResolutionItems.value || DEFAULT_RESOLUTION_ITEMS.value).map((i) => i.value)
-    if (form.value.resolution !== 'custom' && !values.includes(form.value.resolution)) {
-      form.value.resolution = (ro && values.includes(String(ro.default))) ? String(ro.default) : values[0]
-    }
-    // 模式下拉按设备能力生成(issue #165):只列出设备真正支持的值,
-    // 当前选中值失效时回落到设备默认值,没有默认值就取第一项。
-    const mo = opts.mode
-    deviceModeValues.value = mo?.type === 'list' && mo.values?.length ? mo.values : null
-    const modeValues = modeItems.value.map((item) => item.value)
-    if (!modeValues.includes(form.value.mode)) {
-      form.value.mode = (mo?.default && modeValues.includes(mo.default)) ? mo.default : modeValues[0]
-    }
-    // 亮度/对比度只在设备上报可用范围时显示;没上报时请求里也不带这两个字段。
-    advancedOptions.value = {
-      brightness: parseLevelOption(opts.brightness),
-      contrast: parseLevelOption(opts.contrast)
-    }
-    for (const key of ['brightness', 'contrast']) {
-      const option = advancedOptions.value[key]
-      form.value[key] = option ? option.default : null
-    }
-    applyRememberedScanSettings(device)
+    applyScanOptions(device, data.options || {})
   } catch (e) {
     // 获取失败时保留默认选项。
   } finally {
@@ -1124,37 +1151,72 @@ async function confirmDelete(rec) {
 
 // 设备切换时刷新参数（可能改变可用的 source / mode / 亮度对比度）。
 watch(() => form.value.device, (dev) => {
+  if (suppressDeviceOptionsLoad) return
   loadOptions(dev)
 }, { flush: 'sync' })
+
+// 首屏一次请求拿齐设备清单、扫描记录、默认设备选项与待续接任务，
+// 替代 /api/scan/devices、/api/scan/records、/api/scan/options 与 /api/scan/jobs/{id}。
+async function loadBootstrap() {
+  const saved = localStorage.getItem(ACTIVE_SCAN_JOB_KEY)
+  const url = saved
+    ? `/api/scan/bootstrap?resume=${encodeURIComponent(saved)}`
+    : '/api/scan/bootstrap'
+  const deviceRequest = ++devicesRequestSeq
+  loadingDevices.value = true
+  loadingRecords.value = true
+  try {
+    const resp = await apiFetch(url, {}, () => emit('logout'))
+    if (!resp.ok) throw new Error(await readError(resp))
+    const data = await resp.json()
+    records.value = data.records || []
+    if (deviceRequest === devicesRequestSeq) {
+      const list = data.devices || []
+      // applyScanDevices 可能默认选中第一台设备；用标记跳过 watch，
+      // 避免它再去请求一次已经随 bootstrap 返回的 options。
+      suppressDeviceOptionsLoad = true
+      try {
+        applyScanDevices(list)
+      } finally {
+        suppressDeviceOptionsLoad = false
+      }
+      const selected = form.value.device
+      // 后端按同一套可用性规则（#173）选了默认设备并带回它的 options，
+      // 只有当前选中的就是这台时才直接应用；否则照常单独拉取。
+      if (selected && selected === defaultScanDeviceName(list) && data.options) {
+        applyLoadedScanOptions(selected, data.options)
+      } else {
+        // 没有设备时只会清空选项状态；已选设备不是默认设备时照常单独拉取。
+        await loadOptions(selected)
+      }
+    }
+    if (saved) {
+      // 刷新恢复:续接上次未结束的扫描任务(逐页确认等待期会持续较久)。
+      const view = data.activeJob
+      if (view && isActiveScan(view.status)) {
+        currentJob.value = view
+        prevPageCount = view.pageCount || 0
+        pollJob(saved)
+        toast.add({ title: t('ui.scan_resumed'), color: 'info' })
+      } else {
+        localStorage.removeItem(ACTIVE_SCAN_JOB_KEY)
+      }
+    }
+  } finally {
+    if (deviceRequest === devicesRequestSeq) loadingDevices.value = false
+    loadingRecords.value = false
+  }
+}
 
 onMounted(async () => {
   if (typeof document !== 'undefined') {
     document.addEventListener('visibilitychange', handleVisibilityChange)
   }
   startDevicePolling()
-  await Promise.all([loadDevices(), loadRecords()])
-  // 刷新恢复:续接上次未结束的扫描任务(逐页确认等待期会持续较久)。
-  const saved = localStorage.getItem(ACTIVE_SCAN_JOB_KEY)
-  if (saved) {
-    try {
-      const resp = await apiFetch(`/api/scan/jobs/${saved}`, {}, () => emit('logout'))
-      if (resp.ok) {
-        const view = await resp.json()
-        const active = isActiveScan(view.status)
-        if (active) {
-          currentJob.value = view
-          prevPageCount = view.pageCount || 0
-          pollJob(saved)
-          toast.add({ title: t('ui.scan_resumed'), color: 'info' })
-        } else {
-          localStorage.removeItem(ACTIVE_SCAN_JOB_KEY)
-        }
-      } else {
-        localStorage.removeItem(ACTIVE_SCAN_JOB_KEY)
-      }
-    } catch (e) {
-      // 网络异常,不动 localStorage,下次进来再试
-    }
+  try {
+    await loadBootstrap()
+  } catch (e) {
+    toast.add({ title: t('ui.could_not_load_devices'), description: e.message, color: 'error', icon: 'i-lucide-x-circle' })
   }
 })
 onBeforeUnmount(() => {

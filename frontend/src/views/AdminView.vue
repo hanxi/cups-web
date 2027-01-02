@@ -189,6 +189,7 @@ import { useI18n } from 'vue-i18n'
 import { ref, computed, onMounted } from 'vue'
 import { getCSRF, readError } from '../utils/api'
 import { formatTime, statusText } from '../utils/format'
+import { clearPublicSettingsCache } from '../utils/public-settings.js'
 
 const { t } = useI18n()
 const webLite = !capabilities.nativeConversion
@@ -469,6 +470,8 @@ async function saveSettings() {
       return
     }
     toast.add({ title: t('ui.saved_successfully'), description: t('ui.system_settings_updated'), color: 'success', icon: 'i-lucide-check-circle' })
+    // 设置已改（如访客模式、上传预处理），清掉公开配置缓存让后续页面即时拿到新值。
+    clearPublicSettingsCache()
     await loadSettings()
     // 立即把新的自定义 CSS 应用到当前页面，避免管理员必须手动 reload（Issue #57）。
     const el = document.getElementById('app-custom-css')

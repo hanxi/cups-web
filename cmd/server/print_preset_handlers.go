@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -99,24 +100,35 @@ func validatePrintPresetSettings(raw json.RawMessage) (string, string) {
 	return compact.String(), ""
 }
 
+// listPrintPresetsForUser 读取某个用户的全部打印预置；guest 拒绝语义由调用方处理
+// （printPresetSession 或首屏聚合接口），这里只负责数据读取与映射。
+// 返回的每条预置带 isDefault，供「我的默认预置」使用。
+func listPrintPresetsForUser(ctx context.Context, userID int64) ([]userPrintPresetResponse, error) {
+	var presets []store.PrintPreset
+	err := appStore.WithTx(ctx, true, func(tx *sql.Tx) error {
+		var err error
+		presets, err = store.ListPrintPresetsByUser(ctx, tx, userID)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	resp := make([]userPrintPresetResponse, 0, len(presets))
+	for _, p := range presets {
+		resp = append(resp, mapUserPrintPreset(p))
+	}
+	return resp, nil
+}
+
 func printPresetListHandler(w http.ResponseWriter, r *http.Request) {
 	sess, ok := printPresetSession(w, r)
 	if !ok {
 		return
 	}
-	var presets []store.PrintPreset
-	err := appStore.WithTx(r.Context(), true, func(tx *sql.Tx) error {
-		var err error
-		presets, err = store.ListPrintPresetsByUser(r.Context(), tx, sess.UserID)
-		return err
-	})
+	resp, err := listPrintPresetsForUser(r.Context(), sess.UserID)
 	if err != nil {
 		writeJSONError(w, http.StatusInternalServerError, "failed to list print presets")
 		return
-	}
-	resp := make([]userPrintPresetResponse, 0, len(presets))
-	for _, p := range presets {
-		resp = append(resp, mapUserPrintPreset(p))
 	}
 	writeJSON(w, resp)
 }

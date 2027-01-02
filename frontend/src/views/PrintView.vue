@@ -294,7 +294,7 @@
         >
           <template #header-actions>
             <PrintPresets v-if="printMode === 'standard' || printMode === 'camera_scan'" :can-manage="canManagePresets" :snapshot="currentPrintSettings"
-              :can-set-default="session?.role === 'admin'" :default-preset="defaultPreset"
+              :can-set-default="session?.role === 'admin'" :default-preset="defaultPreset" :initial-presets="bootstrapPresets"
               @apply="applyPrintSettings" @reset="resetPrintSettings" @refresh-default="loadDefaultPreset" @refresh-my-default="loadMyDefaultPreset"
               @update-default="updateDefaultPreset" @logout="emit('logout')" />
           </template>
@@ -449,6 +449,7 @@ import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
 import { defineAsyncComponent } from 'vue'
 import { readPreference, writePreference } from '../locale-preference.js'
 import { apiFetch, readError } from '../utils/api'
+import { loadPublicSettings } from '../utils/public-settings.js'
 import { translateError } from '../utils/translate-error.js'
 import { browserOfficeFormat, isOfficeFile, isOFDFile } from '../utils/file'
 import { composeDocumentsLocally, convertOfficeLocally, convertOFDLocally, convertPhotosLocally, convertTextLocally, preparePDFLocally, reverseEvenPDFLocally, scalePDFLocally, watermarkPDFLocally } from '../utils/document-worker'
@@ -618,6 +619,9 @@ const settingRefs = {
 const canManagePresets = computed(() => !!props.session && props.session.username !== 'guest')
 const defaultPreset = ref(null)
 const myDefaultPreset = ref(null)
+// 首屏聚合接口一次带回的预置列表，交给 PrintPresets 做首次渲染；
+// 之后的增删改仍由 PrintPresets 走原接口刷新。
+const bootstrapPresets = ref([])
 let defaultPresetRequest = 0
 let myDefaultPresetRequest = 0
 let settingsBeforeDefault = null
@@ -845,6 +849,9 @@ const recordListRef = ref(null)
 const printerInfo = ref(null)
 const loadingPrinterInfo = ref(false)
 const printerInfoError = ref('')
+// 当前 printerInfo 对应的打印机 URI；用于判断首屏聚合带回的状态是否仍适用于
+// 套用默认设置后选中的打印机，避免沿用上一台队列的状态。
+let printerInfoUri = ''
 
 // ─── 选项列表（供 PrintOptions 内部的 paperSizeLabel 等计算使用） ──
 const paperSizeItems = computed(() => ([
@@ -1235,9 +1242,7 @@ function clearFile() {
 async function loadPreprocessAvailability() {
   if (webLite) return
   try {
-    const resp = await fetch('/api/public-settings')
-    if (!resp.ok) return
-    const data = await resp.json()
+    const data = await loadPublicSettings()
     preprocessAvailable.value = data?.preprocessAvailable === true
   } catch (e) {
     preprocessAvailable.value = false
@@ -2300,6 +2305,21 @@ async function handleReprint(payload) {
 }
 
 // ─── 打印机状态 ───────────────────────────────────────────
+// 套用打印机状态（来自首屏聚合或 /api/printer-info）：只在 uri 仍对应当前所选
+// 打印机时生效，避免切换队列后把旧队列的状态盖上去。
+function applyPrinterInfo(info, uri) {
+  if (!info || !uri || uri !== printer.value) return
+  printerInfo.value = info
+  printerInfoUri = uri
+  // 若当前所选纸盒不在这台打印机的可用列表里，回退到「自动」
+  const trays = printerInfo.value?.mediaSourceSupported || []
+  if (mediaSource.value !== 'auto' && !trays.includes(mediaSource.value)) {
+    mediaSource.value = 'auto'
+  }
+  printerInfoError.value = ''
+  loadingPrinterInfo.value = false
+}
+
 async function loadPrinterInfo(silent = false) {
   const uri = printer.value
   if (!uri) return
@@ -2313,13 +2333,7 @@ async function loadPrinterInfo(silent = false) {
     )
     if (resp.ok) {
       const info = await resp.json()
-      if (uri !== printer.value) return
-      printerInfo.value = info
-      // 若当前所选纸盒不在这台打印机的可用列表里，回退到「自动」
-      const trays = printerInfo.value?.mediaSourceSupported || []
-      if (mediaSource.value !== 'auto' && !trays.includes(mediaSource.value)) {
-        mediaSource.value = 'auto'
-      }
+      applyPrinterInfo(info, uri)
     } else if (resp.status !== 401) {
       const error = await readError(resp)
       if (uri === printer.value) printerInfoError.value = error
@@ -2334,11 +2348,29 @@ async function loadPrinterInfo(silent = false) {
 
 function clearPrinterOptions() {
   printerInfo.value = null
+  printerInfoUri = ''
   printerInfoError.value = ''
   loadingPrinterInfo.value = false
   mediaSource.value = 'auto'
   driverOptions.value = {}
   if (paperSize.value.startsWith('custom:')) paperSize.value = 'A4'
+}
+
+// 应用打印机列表：首次进入优先按 localStorage 恢复上次选择；refreshAll 场景下
+// 若当前选中的打印机仍在列表里就保留(避免刷新时把用户已选的下拉重置)。
+function applyPrinterList(list) {
+  printers.value = list
+  const current = printer.value
+  if (current && list.some(p => p.uri === current)) {
+    return
+  }
+  if (current) clearPrinterOptions()
+  const last = readPreference('last_printer')
+  if (last && list.some(p => p.uri === last)) {
+    printer.value = last
+  } else {
+    printer.value = list[0]?.uri ?? ''
+  }
 }
 
 async function loadPrinters(force = false) {
@@ -2350,20 +2382,40 @@ async function loadPrinters(force = false) {
       }
       return
     }
-    const list = (await resp.json()) || []
-    printers.value = list
-    // 首次进入:优先按 localStorage 恢复上次选择;refreshAll 场景下:若当前选中的
-    // 打印机仍在列表里就保留(避免刷新时把用户已选的下拉重置)。
-    const current = printer.value
-    if (current && list.some(p => p.uri === current)) {
+    applyPrinterList((await resp.json()) || [])
+  } catch (e) {
+    toast.add({ title: t('ui.could_not_load_printers'), description: e.message, color: 'error' })
+  }
+}
+
+// 打印页首屏聚合：一次请求拿到打印机 / 全站默认预置 / 当前用户预置 / 打印机状态，
+// 替代原来的 /api/printers、/api/print-default、/api/print-presets 与首屏
+// /api/printer-info。后续轮询与手动刷新仍走各自原有接口。
+async function loadPrintBootstrap() {
+  const requestedUri = readPreference('last_printer') || ''
+  const url = requestedUri
+    ? `/api/print/bootstrap?uri=${encodeURIComponent(requestedUri)}`
+    : '/api/print/bootstrap'
+  try {
+    const resp = await apiFetch(url, {}, () => emit('logout'))
+    if (!resp.ok) {
+      if (resp.status !== 401) {
+        toast.add({ title: t('ui.could_not_load_printers'), description: await readError(resp), color: 'error' })
+      }
       return
     }
-    if (current) clearPrinterOptions()
-    const last = readPreference('last_printer')
-    if (last && list.some(p => p.uri === last)) {
-      printer.value = last
-    } else {
-      printer.value = list[0]?.uri ?? ''
+    const data = (await resp.json()) || {}
+    applyPrinterList(Array.isArray(data.printers) ? data.printers : [])
+    updateDefaultPreset(data.defaultPreset ?? null)
+    const presets = Array.isArray(data.presets) ? data.presets : []
+    bootstrapPresets.value = presets
+    // 上游 #171 的个人默认预置也随 presets 一起返回，直接派生，避免首屏再拉一次。
+    myDefaultPresetRequest++
+    myDefaultPreset.value = canManagePresets.value ? (presets.find(p => p.isDefault) ?? null) : null
+    // bootstrap 只带请求 uri 对应且仍在列表中的打印机状态；其余情况由
+    // onMounted 里的 loadPrinterInfo 按原有方式单独拉取。
+    if (data.printerInfo && requestedUri && printer.value === requestedUri) {
+      applyPrinterInfo(data.printerInfo, requestedUri)
     }
   } catch (e) {
     toast.add({ title: t('ui.could_not_load_printers'), description: e.message, color: 'error' })
@@ -2553,15 +2605,20 @@ let unmounted = false
 
 // ─── 生命周期 ─────────────────────────────────────────────
 onMounted(async () => {
-  await Promise.all([loadPrinters(), loadDefaultPreset(), loadMyDefaultPreset(), loadPreprocessAvailability()])
+  // 打印记录与首屏聚合互不依赖，一起发出，避免串行拖慢首屏。
+  const bootstrap = loadPrintBootstrap()
+  const records = loadPrintRecords()
+  await Promise.all([bootstrap, loadPreprocessAvailability()])
   if (unmounted) return
   if (printMode.value === 'standard' || printMode.value === 'camera_scan') {
     applyPreferredPrintSettings()
   }
   initializing.value = false
-  if (printer.value) loadPrinterInfo()
+  // 首屏聚合已带回当前打印机的状态时直接复用；否则（或套用默认设置后换了
+  // 打印机）按原有方式单独拉取。
+  if (printer.value && printerInfoUri !== printer.value) loadPrinterInfo()
 
-  await loadPrintRecords()
+  await records
   if (unmounted) return
   recordsTimer = setInterval(() => loadPrintRecords(true), 5000)
   printerInfoTimer = setInterval(() => loadPrinterInfo(true), 15000)
