@@ -428,6 +428,14 @@ RUN chmod +x /usr/local/bin/driver-* /usr/local/bin/restore-drivers /usr/local/b
 
 RUN test -x /usr/lib/cups/backend/smb && command -v smbclient && command -v smbspool
 
+# cups-autosetup (optional, off by default): printer auto-discovery + tiered
+# driver matching. Files are only dropped into /opt/cups-autosetup: nothing is
+# installed into /usr/local/sbin and no service is registered. entrypoint.sh
+# starts it only when CUPS_AUTOSETUP=1 (see integrations/cups-autosetup).
+COPY integrations/cups-autosetup/ /opt/cups-autosetup/
+RUN chmod +x /opt/cups-autosetup/cups-autosetup.sh /opt/cups-autosetup/install.sh \
+             /opt/cups-autosetup/usb-id-selftest.sh
+
 # ── baseline 包名快照（驱动管理的第二道安全网）──────────────────────────
 # driver-install/remove/restore 的路径白名单按**路径前缀**判断，有个结构性盲区：
 # multiarch 目录（/usr/lib/<triplet>）既是驱动共享库的家、也是系统库的家。厂商

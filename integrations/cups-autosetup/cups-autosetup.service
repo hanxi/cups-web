@@ -1,0 +1,19 @@
+[Unit]
+Description=CUPS 打印机自动发现与驱动分级匹配（专用 PPD > 免驱 > 通用兜底）
+Documentation=file:/usr/local/share/doc/cups-autosetup/README.md
+After=cups.service network-online.target
+Wants=cups.service network-online.target
+
+[Service]
+Type=simple
+EnvironmentFile=-/etc/default/cups-autosetup
+ExecStart=/usr/local/sbin/cups-autosetup.sh --event
+Restart=on-failure
+RestartSec=30
+# 只读挂载与最小权限：需要读 PPD、调 lpadmin（写入 /etc/cups），用户保持 root
+NoNewPrivileges=no
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
