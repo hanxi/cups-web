@@ -174,6 +174,7 @@ Three implementation details of the scanning path, all learned the hard way:
 
 - **The vendor backend is never patched**: the `libsane-kyocera.so.1.3.1` shipped in `kyocera-sane` (md5 `9e9517c0…`) makes `scanimage -L` segfault (rc=139) on some distributions (Debian 13 + sane-backends 1.2.1) once USB device `0482:06ce` is attached. The "fixed backend" floating around is, byte for byte, that same vendor binary with **2 bytes changed** (file offsets 133489/133490, identical build-id) — a modification that violates Kyocera's terms. This driver neither uses nor redistributes it. Whether scanning works depends on your distro and firmware; printing is unaffected.
 - Uninstall removes only the four Kyocera backend lines from `dll.conf`, retaining other scanner settings.
+- On Debian trixie a local metadata-only package, `cups-web-kyocera-libsane`, maps the legacy dependency to `libsane1`. Both packages are archived, restored and removed together.
 - **The original official deb must be handed to the package-level snapshot**: scanning artefacts (`/etc/sane.d`, `/usr/local/kyocera`, `/usr/lib/sane`) mostly fall outside the file-level whitelist, so only the `DRIVER_PKG_DIR` package archive restores them completely.
 
 Two implementation details worth remembering, both learned the hard way:

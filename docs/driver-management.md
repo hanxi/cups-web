@@ -174,6 +174,7 @@ arm64 运行时从贡献者的 GitHub Release 下载。可用 `KYOCERA_RUNTIME_U
 
 - **厂商后端不做任何修补**：`kyocera-sane` 自带的 `libsane-kyocera.so.1.3.1`（md5 `9e9517c0…`）在部分发行版上（Debian 13 + sane-backends 1.2.1）接入 USB 设备 `0482:06ce` 时 `scanimage -L` 会段错误（rc=139）。网上流传的"修好的后端"经逐字节比对是**同一份厂商二进制改了 2 个字节**（文件偏移 133489/133490，build-id 仍相同），属篡改，违反京瓷条款，本驱动不采用、也不再分发。扫描是否可用取决于发行版与固件，打印不受影响。
 - 卸载时仅清理 `dll.conf` 中的四个京瓷后端条目，保留其他扫描仪设置。
+- Debian trixie 使用 `libsane1`。安装时生成仅声明依赖的过渡包 `cups-web-kyocera-libsane`，与原始扫描包一起归档、恢复和卸载。
 - **必须交官方原始 deb 给包级快照**：扫描产物（`/etc/sane.d`、`/usr/local/kyocera`、`/usr/lib/sane`）几乎全在文件级白名单外，只有 `DRIVER_PKG_DIR` 包级归档能把它们完整装回来。
 
 两处实现细节值得记一笔，都是踩过的坑：

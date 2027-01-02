@@ -70,6 +70,7 @@ BUILD_DIR="$(mktemp -d /tmp/kyocera-m1025d.XXXXXX)"
 INSTALL_OK=0
 created=()
 sane_started=0
+compat=()
 runtime_created=0
 
 _postinst_targets() {
@@ -91,7 +92,7 @@ _rollback() {
     echo "[kyocera-m1025d] 安装未完成，回滚本次改动..."
 
     if (( sane_started )); then
-        DEBIAN_FRONTEND=noninteractive dpkg --purge --force-depends kyocera-sane || true
+        DEBIAN_FRONTEND=noninteractive dpkg --purge --force-depends kyocera-sane "${compat[@]}" || true
         if [ -f "$BUILD_DIR/dll.conf" ]; then
             cp -a "$BUILD_DIR/dll.conf" "$DLL_CONF" || true
         fi
@@ -209,18 +210,38 @@ if [ "${ARCH}" = "amd64" ]; then
             created+=("$dir/$name")
         done
     done < <(_postinst_targets "$BUILD_DIR/scan/DEBIAN/postinst")
-    sane_started=1
-    echo "[kyocera-m1025d] installing ${SANE_DEB_NAME}（原样，dpkg -i --force-depends）"
-    if ! dpkg -i --force-depends "${BUILD_DIR}/sanezip/${SANE_DEB_NAME}"; then
-        echo "[kyocera-m1025d] ERROR: dpkg -i --force-depends failed"
-        exit 1
+    # trixie 的 libsane1 不再提供旧包名。用独立的空过渡包声明实际依赖，
+    # 避免 --force-depends 把 apt 留在依赖损坏状态，也无需改动厂商 deb。
+    packages=("$BUILD_DIR/sanezip/$SANE_DEB_NAME")
+    if ! dpkg-query -W -f '${Status}' libsane 2>/dev/null | grep -q ' installed$'; then
+        compat_name=cups-web-kyocera-libsane
+        if dpkg-query -W "$compat_name" >/dev/null 2>&1; then
+            echo "$compat_name 已存在，拒绝覆盖" >&2
+            exit 1
+        fi
+        mkdir -p "$BUILD_DIR/compat/DEBIAN"
+        cat >"$BUILD_DIR/compat/DEBIAN/control" <<EOF
+Package: $compat_name
+Version: 1.0
+Architecture: amd64
+Maintainer: CUPS Web <noreply@localhost>
+Depends: libsane1 (>= 1.0.21)
+Provides: libsane (= 1.0.21)
+Description: Map the legacy Kyocera SANE dependency to libsane1
+EOF
+        compat_deb="$BUILD_DIR/${compat_name}_1.0_amd64.deb"
+        dpkg-deb --build "$BUILD_DIR/compat" "$compat_deb"
+        packages+=("$compat_deb")
+        compat+=("$compat_name")
     fi
+    sane_started=1
+    dpkg -i "${packages[@]}"
 
     # ── 把**官方原始** deb 交给 driver-install 归档（包级持久化） ────────
     # 扫描产物大量落在白名单外（/etc/sane.d、/usr/local/kyocera、/usr/lib/sane），
     # 文件级快照一个都抓不到，只有包级归档能在容器重建后完整恢复。
     if [ -n "${DRIVER_PKG_DIR:-}" ]; then
-        cp -a "$BUILD_DIR/sanezip/$SANE_DEB_NAME" "$DRIVER_PKG_DIR/"
+        cp -a "${packages[@]}" "$DRIVER_PKG_DIR/"
     fi
 else
     # ════════════════════════════════════════════════════════════════
