@@ -474,7 +474,8 @@ try {
   assert.ok(login.ok(), `test login returned ${login.status()}`)
   const admin = await context.newPage()
   await admin.goto('/#/print')
-  await admin.getByRole('button', { name: ui.administration, exact: true }).click()
+  await admin.getByRole('button', { name: 'admin', exact: true }).click()
+  await admin.getByRole('menuitem', { name: ui.administration, exact: true }).click()
   const link = admin.getByRole('link', { name: ui.wasm_link, exact: true })
   const component = await (await context.request.get('/api/admin/document-component')).json()
   // The source picker may default to a GitHub mirror, so accept any published
