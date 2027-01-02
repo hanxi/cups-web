@@ -24,6 +24,10 @@ docker compose logs --tail=100
 
 确认使用管理员账号、配套 AIO 或分体镜像，且 CUPS Agent 可用。运行 `docker compose exec cups test -x /usr/lib/cups/backend/smb` 检查 SMB 后端。外部 CUPS 和 Lite 请在打印服务器上配置。见 [Windows 共享打印机](windows-shared-printer.md)。
 
+## 更换 Hub 后队列空闲却不出纸
+
+空闲仅表示队列状态。刷新 USB 拓扑，核对原始设备地址和插孔。按[更换 USB Hub](driver-management.md#更换-usb-hub)换绑并恢复打印。
+
 ## USB 或 AirPrint 发现失败
 
 使用默认 Compose。检查 USB 目录 `/dev/bus/usb` 和 `/run/udev` 的挂载。AirPrint 需要局域网组播，检查 CUPS 日志中的 Avahi 和 D-Bus 报错。不要挂载宿主机的 D-Bus Socket。

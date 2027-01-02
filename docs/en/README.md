@@ -20,7 +20,7 @@
 - [Using print presets through the API](print-preset-api.md)
 - [Upload preprocessing (`preprocess`)](upload-preprocess.md) · [Example script](../upload-preprocess-example.py)
 - [PDF Processing Pipeline](pdf-pipeline.md)
-- [Printer drivers](driver-management.md)
+- [Printer drivers](driver-management.md) · [Queue management and backups](driver-management.md#queue-management)
 - [Screenshots](screenshots/README.md)
 
 ## Development and builds

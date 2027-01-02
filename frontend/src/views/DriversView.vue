@@ -1,7 +1,17 @@
 <template>
   <div class="p-3 sm:p-4 md:p-6 space-y-4 md:space-y-6">
-    <!-- 自动检测打印机 -->
-    <UCard>
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <h1 class="text-xl font-bold">{{ t('queue.title') }}</h1>
+      <UButton icon="i-lucide-plus" @click="section = 'add'">{{ t('ui.add_printer') }}</UButton>
+    </div>
+    <div class="flex flex-wrap gap-2 border-b border-default pb-2">
+      <UButton v-for="tab in ['queues','usb','drivers','backup','add']" :key="tab"
+        :variant="section === tab ? 'soft' : 'ghost'" :color="section === tab ? 'primary' : 'neutral'"
+        :aria-pressed="section === tab" @click="section = tab">{{ t(`queue.${tab}`) }}</UButton>
+    </div>
+    <UAlert v-if="bundledOnly" color="neutral" :title="t(sharingMessage)" />
+    <QueueManager v-if="section !== 'add'" :section="section" @logout="emit('logout')" @add="section = 'add'" />
+    <UCard v-show="section === 'add'">
       <template #header>
         <h2 class="text-xl font-bold flex items-center gap-2">
           <UIcon name="i-lucide-scan-search" class="w-5 h-5" /> {{ t('ui.detect_printers_automatically') }} </h2>
@@ -75,10 +85,9 @@
               </div>
             </template>
             <template #actions-cell="{ row }">
-              <!-- 已添加队列：禁用操作 -->
-              <UTooltip v-if="row.original.existingQueue" :text="t('ui.to_reconfigure_first_delete_this_queue_in_cups')">
-                <UButton size="sm" icon="i-lucide-check" color="neutral" variant="outline" disabled> {{ t('ui.added_2') }} </UButton>
-              </UTooltip>
+              <UButton v-if="row.original.existingQueue" size="sm" variant="outline" @click="section = 'queues'">
+                {{ row.original.existingQueue }} · {{ t('queue.manage') }}
+              </UButton>
               <span v-else-if="row.original.usbPortRequired && !row.original.usbPortUri" class="text-xs text-warning">
                 {{ t('ui.usb_port_missing') }}
               </span>
@@ -155,7 +164,7 @@
       </div>
     </UCard>
 
-    <!-- 驱动管理 -->
+    <div v-show="section === 'drivers'" class="space-y-4">
     <UCard v-if="!bundledOnly">
       <template #header>
         <div class="flex items-center justify-between gap-2 flex-wrap">
@@ -303,22 +312,6 @@
       </template>
     </UModal>
 
-    <UCard v-if="bundledOnly">
-      <template #header>
-        <h2 class="text-xl font-bold">{{ t('ui.fnos_queue_sharing') }}</h2>
-      </template>
-      <p class="text-sm text-muted">{{ t(sharingMessage) }}</p>
-      <div v-for="queue in queues" :key="queue.name" class="mt-3 flex items-center justify-between gap-3">
-        <span>{{ queue.info || queue.name }}</span>
-        <USwitch
-          :model-value="queue.shared === true"
-          :disabled="queueUpdating || queue.shared === undefined"
-          :label="t('ui.fnos_share_queue')"
-          @update:model-value="shared => updateQueueSharing(queue, shared)"
-        />
-      </div>
-    </UCard>
-
     <!-- 上传自定义驱动 -->
     <UCard>
       <template #header>
@@ -376,6 +369,7 @@
       </div>
     </UCard>
 
+    </div>
     <!-- 安装确认弹窗 -->
     <UModal :title="t('ui.confirm_installation')" v-model:open="showInstallModal">
       <template #content>
@@ -425,7 +419,7 @@
             v-if="ppdModalData?.existingQueue"
             color="warning"
             icon="i-lucide-alert-triangle"
-            :title="t('ui.this_device_already_has_queue_delete_it_before_adding_it', { p0: ppdModalData.existingQueue })"
+            :title="t('queue.existing', { name: ppdModalData.existingQueue })"
           />
 
           <!-- 候选查询失败降级 -->
@@ -532,6 +526,7 @@
 </template>
 
 <script setup>
+import QueueManager from '../components/QueueManager.vue'
 import WindowsPrinter from '../components/WindowsPrinter.vue'
 import { useI18n } from 'vue-i18n'
 import { ref, computed, onMounted, onUnmounted } from 'vue'
@@ -625,6 +620,7 @@ function finishJobPanel(ok) {
 }
 
 // --- 自动检测打印机 ---
+const section = ref('queues')
 const smbEnabled = ref(false)
 
 async function setupWindowsPrinter(payload) {
@@ -826,8 +822,6 @@ const customDebs = ref([])
 const customDebNotice = ref('')
 const hplipPlugin = ref(null)
 const bundledOnly = ref(false)
-const queues = ref([])
-const queueUpdating = ref(false)
 const sharingState = ref('off')
 const sharingMessage = computed(() => ({
   on: 'ui.fnos_sharing_on',
@@ -839,25 +833,9 @@ async function loadQueues() {
   const resp = await apiFetch('/api/admin/drivers/queues', {}, () => emit('logout'))
   if (!resp.ok) throw new Error(await readError(resp))
   const data = await resp.json()
-  queues.value = data.queues || []
   sharingState.value = ['on', 'ipp-only', 'port-conflict'].includes(data.sharing) ? data.sharing : 'off'
 }
 
-async function updateQueueSharing(queue, shared) {
-  queueUpdating.value = true
-  try {
-    const resp = await apiFetch(`/api/admin/drivers/queues/${encodeURIComponent(queue.name)}/sharing`, {
-      method: 'PUT',
-      body: JSON.stringify({ shared })
-    }, () => emit('logout'))
-    if (!resp.ok) throw new Error(await readError(resp))
-    queue.shared = shared
-  } catch (error) {
-    toast.add({ title: t('ui.fnos_queue_sharing'), description: String(error), color: 'error' })
-  } finally {
-    queueUpdating.value = false
-  }
-}
 const hplipLicense = ref(null)
 const showHplipLicense = ref(false)
 const installingDriver = ref(null)

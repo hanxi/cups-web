@@ -187,6 +187,10 @@ func cupsGetPrintersResponse() ([]byte, error) {
 			goipp.MakeAttribute("printer-location", goipp.TagText, goipp.String("3F")),
 			goipp.MakeAttribute("printer-make-and-model", goipp.TagText, goipp.String("HP LaserJet 1020")),
 			goipp.MakeAttribute("printer-is-shared", goipp.TagBoolean, goipp.Boolean(true)),
+			goipp.MakeAttribute("printer-state", goipp.TagEnum, goipp.Integer(5)),
+			goipp.MakeAttribute("printer-state-reasons", goipp.TagKeyword, goipp.String("media-empty")),
+			goipp.MakeAttribute("printer-is-accepting-jobs", goipp.TagBoolean, goipp.Boolean(false)),
+			goipp.MakeAttribute("queued-job-count", goipp.TagInteger, goipp.Integer(2)),
 		}},
 		{Tag: goipp.TagPrinterGroup, Attrs: goipp.Attributes{
 			goipp.MakeAttribute("printer-name", goipp.TagName, goipp.String("HP_1020_2")),
@@ -245,6 +249,9 @@ func TestListPrintersIPP(t *testing.T) {
 	}
 	if p.Shared == nil || !*p.Shared || printers[1].Shared != nil {
 		t.Errorf("unexpected printer-is-shared values: %+v", printers)
+	}
+	if p.State != "paused" || p.Accepting == nil || *p.Accepting || p.Jobs == nil || *p.Jobs != 2 || len(p.Reasons) != 1 || p.Reasons[0] != "media-empty" || printers[1].Jobs != nil {
+		t.Errorf("unexpected queue state: %+v", printers)
 	}
 	if printers[1].Info != "一楼前台" {
 		t.Errorf("printer[1].Info = %q, want trimmed 一楼前台", printers[1].Info)

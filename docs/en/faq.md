@@ -24,6 +24,10 @@ Select the correct queue and click **Refresh options**. **Resolution (dpi)** can
 
 Check administrator access, matching AIO or split images and CUPS Agent availability. Run `docker compose exec cups test -x /usr/lib/cups/backend/smb` to check the backend. With external CUPS or Lite, configure the print server directly. See [Windows shared printers](windows-shared-printer.md).
 
+## Idle queue after replacing a hub
+
+Idle describes queue state. Refresh USB topology and check the original device URI and socket. Follow [Replacing a USB hub](driver-management.md#replacing-a-usb-hub) to rebind and resume printing.
+
 ## USB or AirPrint discovery fails
 
 Use the default Compose file. Check the `/dev/bus/usb` and `/run/udev` mounts. AirPrint requires LAN multicast. Check CUPS logs for Avahi or D-Bus errors and leave the host D-Bus socket unmounted.

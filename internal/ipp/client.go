@@ -545,6 +545,11 @@ func GetPrinterAttributes(printerURI string) (*PrinterInfo, error) {
 // “描述”）、printer-location、printer-make-and-model，用于在打印机多的时候把
 // 同型号队列区分开（issue #101）。HTML 兜底路径拿不到这些属性，会留空。
 type Printer struct {
+	State     string   `json:"state,omitempty"`
+	Reasons   []string `json:"reasons,omitempty"`
+	Accepting *bool    `json:"accepting,omitempty"`
+	Jobs      *int     `json:"jobs,omitempty"`
+
 	Name         string `json:"name"`
 	URI          string `json:"uri"`
 	Info         string `json:"info"`
@@ -611,7 +616,7 @@ func listPrintersIPP(hostOnly string) ([]Printer, error) {
 	// 只点名列表要用的属性：不写 requested-attributes 时 CUPS 会给每台打印机
 	// 回上百个属性，队列多了纯属浪费带宽和解析时间。
 	var wanted goipp.Values
-	for _, name := range []string{"printer-name", "printer-info", "printer-location", "printer-make-and-model", "printer-is-shared"} {
+	for _, name := range []string{"printer-name", "printer-info", "printer-location", "printer-make-and-model", "printer-is-shared", "printer-state", "printer-state-reasons", "printer-is-accepting-jobs", "queued-job-count"} {
 		wanted.Add(goipp.TagKeyword, goipp.String(name))
 	}
 	req.Operation.Add(goipp.Attribute{Name: "requested-attributes", Values: wanted})
@@ -671,6 +676,24 @@ func listPrintersIPP(hostOnly string) ([]Printer, error) {
 				p.Location = v
 			case "printer-make-and-model":
 				p.MakeAndModel = v
+			case "printer-state":
+				if n, ok := a.Values[0].V.(goipp.Integer); ok {
+					p.State = map[int]string{3: "idle", 4: "printing", 5: "paused"}[int(n)]
+				}
+			case "printer-state-reasons":
+				for _, value := range a.Values {
+					if reason := value.V.String(); reason != "none" {
+						p.Reasons = append(p.Reasons, reason)
+					}
+				}
+			case "printer-is-accepting-jobs":
+				if b, ok := a.Values[0].V.(goipp.Boolean); ok {
+					p.Accepting = new(bool(b))
+				}
+			case "queued-job-count":
+				if n, ok := a.Values[0].V.(goipp.Integer); ok {
+					p.Jobs = new(int(n))
+				}
 			case "printer-is-shared":
 				if shared, ok := a.Values[0].V.(goipp.Boolean); ok {
 					value := bool(shared)

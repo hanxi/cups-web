@@ -247,6 +247,8 @@ func main() {
 	admin.HandleFunc("/print-default", adminUpdatePrintDefaultHandler).Methods("PUT")
 	admin.HandleFunc("/cleanup", adminCleanupHandler).Methods("POST")
 	registerDriverRoutes(admin, false)
+	admin.HandleFunc(queueActionPath, printerList.manageQueue).Methods("POST")
+	admin.HandleFunc("/drivers/manage/references", queueReferencesHandler).Methods("GET")
 	admin.HandleFunc("/drivers/queues", fnosQueuesHandler).Methods("GET")
 	admin.HandleFunc("/drivers/queues/{name}/sharing", fnosQueueSharingHandler).Methods("PUT")
 

@@ -2,17 +2,39 @@
 
 In AIO and split deployments, manage drivers in the Web admin interface or the CUPS container. For external CUPS, install drivers on the print server. Try driverless printing first for IPP Everywhere devices.
 
-In AIO and split deployments, administrators can use **Administration → Drivers → Add Windows shared printer** to test SMB access, select a driver and add a queue. See the [Windows printer tutorial](windows-shared-printer.md).
+In AIO and split deployments, administrators can use **Administration → Printer management → Add printer → Add Windows shared printer** to test SMB access, select a driver and add a queue. See the [Windows printer tutorial](windows-shared-printer.md).
+
+## Queue management
+
+Open **Administration → Printer management** as an administrator. Upgrade Web and CUPS Agent together for AIO and split installations. With an external CUPS server and no local device management, maintain queues on the print server.
+
+- **Queues** shows USB detection, CUPS state, reported reasons, unfinished jobs and job acceptance separately. Refresh to rescan. A failed scan leaves USB status unknown. USB detection does not determine network printer availability.
+- **Manage queue** lists jobs and lets you pause or resume printing, reject or accept jobs, set the CUPS default and copy a client IPP address. Check the host and port before copying, especially behind a reverse proxy. Pausing allows new submissions. Rejecting leaves existing jobs in place.
+- **Edit settings** changes the description, location, sharing, driver and credential-free `ipp`, `ipps`, `socket` or `lpd` address. Install drivers under **Drivers** before searching local models. Changing the driver or address pauses printing. For Raw queues only send a test label after confirming TSPL support. Use vendor tools for other Raw devices.
+- **Delete queue** requires confirmation. Resolve pending jobs under **Print → CUPS jobs** and remove or reassign linked schedules, including disabled ones. Check the linked personal preset count. Deleting breaks client connections and preset owners must choose another printer. Rebind instead when moving sockets.
+
+### Replacing a USB hub
+
+1. Connect all devices, refresh status and check sockets and queue names under **USB topology**. A missing device could also be unplugged or powered off.
+2. Choose **Rebind port** for one queue or **Rebind queues** for several. Only matching original USB URIs qualify. Select physical sockets manually and skip uncertain entries. Occupied ports are unavailable.
+3. Review old and new ports and pending jobs. The server rescans for each change and updates DeviceURI in place, preserving queue names, drivers, sharing and client connections. Each change has its own result. A failure leaves earlier successful changes in place.
+4. Changed queues stay paused. Verify media and pending jobs before resuming and testing each printer. If an update fails after pausing, refresh and check whether the queue is still paused.
+
+### Backup and restore
+
+Export JSON under **Backup and restore**. Keep it private, as it includes addresses, serial numbers, descriptions, locations, sharing, default markers and driver model labels. It excludes driver packages, PPD contents, jobs, credentials and the Web database. SMB, authenticated and unsupported network addresses are hidden and cannot be recreated from this file.
+
+Preview a JSON file of up to 1 MiB and confirm each queue individually. Existing queues keep their driver by default. New ones require an installed model, Raw or a compatible IPP Everywhere device. Check USB sockets and confirm the default if needed. Verify job acceptance and resume printing after restoring.
 
 ## USB port binding
 
-With the patched USB backend in this project's AIO or split CUPS image, connect all printers together and scan under **Administration → Drivers**. External CUPS servers need equivalent backend support. The option is hidden when port information is unavailable.
+With the patched USB backend in this project's AIO or split CUPS image, connect all printers together and scan under **Administration → Printer management → Add printer**. External CUPS servers need equivalent backend support. The option is hidden when port information is unavailable.
 
 - A single printer defaults to a regular USB queue. Select **Bind to USB port** before adding it to use a fixed socket.
 - When multiple printers share the same original USB URI, the web interface requires port binding. This also applies when a port queue already exists for that URI and only one printer is online. Name queues by socket and test each separately.
-- Existing queues are not migrated and may send jobs to the wrong printer. Resolve pending jobs, record driver settings, delete the unbound queue in CUPS, then rescan and add each port.
+- Existing queues stay unchanged until you select **Manage queue → Rebind port** to bind the original queue to a physical socket.
 
-For example, `usb://TSC/TTP-244?serial=000001&port=1-2.1` identifies socket 1 on the hub attached to port 2 of bus 1. Both port and device URI must match. Jobs wait when the target is offline. Swapping identical printers keeps jobs tied to the socket. If bus numbering, hub wiring or the device URI changes after reboot or reconnection, check the ports and recreate affected queues as needed. Binding affects printing only. Scanner selection stays unchanged.
+For example, `usb://TSC/TTP-244?serial=000001&port=1-2.1` identifies socket 1 on the hub attached to port 2 of bus 1. Both port and device URI must match. Jobs wait when the target is offline. Swapping identical printers keeps jobs tied to the socket. If bus numbering, hub wiring or the device URI changes after reboot or reconnection, verify the ports and rebind affected queues. Check device identity if the original USB URI changes. Binding affects printing only. Scanner selection stays unchanged.
 
 ## Install and remove
 
@@ -41,7 +63,7 @@ docker compose exec cups lpinfo -m | grep -i 'canon-g'
 
 ### Epson inkjet printers on ARM64
 
-The Epson China package (`epson-cn`) is available only on amd64. In AIO and split deployments, look for your model in the built-in ESC/P-R list first. It includes the L805 and L455. For the L14150 or L8050, install **Epson ESC/P-R 2** (`escpr2`) under **Administration → Drivers**, then select the matching model when adding the queue.
+The Epson China package (`epson-cn`) is available only on amd64. In AIO and split deployments, look for your model in the built-in ESC/P-R list first. It includes the L805 and L455. For the L14150 or L8050, install **Epson ESC/P-R 2** (`escpr2`) under **Administration → Printer management → Drivers**, then select the matching model when adding the queue.
 
 On amd64, arm64 and armhf, the installer verifies the SHA256 checksum of the prebuilt Debian package and archives it for restoration. No local compilation is needed.
 
@@ -60,7 +82,7 @@ docker compose exec cups driver-list --installed
 
 ### Lenovo M7650DNF
 
-On amd64 or arm64, install **Lenovo M7650DNF** under **Administration → Drivers** or run the command below. The prebuilt Debian package includes [dedicated print and scan drivers](https://github.com/lalasou/Lenovo-M7650DNF-driver) and leaves the system brlaser and SANE drivers in place.
+On amd64 or arm64, install **Lenovo M7650DNF** under **Administration → Printer management → Drivers** or run the command below. The prebuilt Debian package includes [dedicated print and scan drivers](https://github.com/lalasou/Lenovo-M7650DNF-driver) and leaves the system brlaser and SANE drivers in place.
 
 ```sh
 docker compose exec cups driver-install m7650dnf

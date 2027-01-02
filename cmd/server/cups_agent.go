@@ -67,6 +67,11 @@ func registerDriverRoutes(router *mux.Router, agent bool) {
 	register("/drivers/hplip-plugin/prepare", adminPrepareHPLIPPluginHandler, "install", "POST")
 	register("/drivers/hplip-plugin/install", adminInstallHPLIPPluginHandler, "install", "POST")
 	register("/drivers/remove", adminRemoveDriverHandler, "install", "POST")
+	register("/drivers/manage", queueOverview, "drivers", "GET")
+	register("/drivers/manage/models", smbModelsHandler, "drivers", "GET")
+	if agent {
+		register(queueActionPath, queueAction, "drivers", "POST")
+	}
 	register("/drivers/detect", adminDetectPrintersHandler, "drivers", "GET")
 	register("/drivers/ppds", adminListPPDCandidatesHandler, "drivers", "GET")
 	register("/drivers/upload", adminUploadDriverHandler, "drivers", "POST")

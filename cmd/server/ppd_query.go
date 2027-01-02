@@ -293,13 +293,20 @@ func detectDriverless(ctx context.Context, uri string, entries []PPDEntry) drive
 // listExistingQueues 解析 `lpstat -v` 输出，返回 队列名 → device-uri 的映射。
 // 每行形如 "device for LaserJet_1020: usb://HP/LaserJet%201020?serial=XXX"。
 func listExistingQueues(ctx context.Context) (map[string]string, error) {
-	qctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	return readQueueDevices(context.WithoutCancel(ctx), false)
+}
+
+func readQueueDevices(ctx context.Context, strict bool) (map[string]string, error) {
+	qctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 
 	cmd := exec.CommandContext(qctx, "lpstat", "-v")
 	cmd.Env = append(cmd.Environ(), "LC_ALL=C")
 	output, err := cmd.Output()
 	if err != nil {
+		if strict {
+			return nil, err
+		}
 		// lpstat 在没有队列时可能返回非零退出码，但 stdout 仍有内容。
 		// 如果 stdout 为空才视为真正的错误。
 		if len(bytes.TrimSpace(output)) == 0 {

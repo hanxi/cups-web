@@ -50,11 +50,13 @@ func (c *printerListCache) get(ctx context.Context, force bool) ([]ipp.Printer, 
 
 	result.printers, result.err = c.load()
 	c.mu.Lock()
-	if result.err == nil {
+	if c.pending == result && result.err == nil {
 		c.printers = result.printers
 		c.expires = time.Now().Add(30 * time.Second)
 	}
-	c.pending = nil
+	if c.pending == result {
+		c.pending = nil
+	}
 	close(result.done)
 	c.mu.Unlock()
 	return result.printers, result.err

@@ -143,6 +143,10 @@ func pruneDriverJobsLocked() {
 // apt/dpkg 自身有全局锁，并发安装只会互相失败，因此同一时刻只允许一个任务在跑；
 // 已有任务运行中时返回 (nil, 正在跑的 jobId)，由 handler 回 409。
 func startDriverJob(kind, name string, fn func(ctx context.Context, logBuf *safeBuffer) (map[string]any, error)) (*driverJob, string) {
+	// Serialize registration with synchronous queue mutations. The running job
+	// remains visible to queueAction after registration returns.
+	queueMutation.Lock()
+	defer queueMutation.Unlock()
 	driverJobsMu.Lock()
 	defer driverJobsMu.Unlock()
 
@@ -986,7 +990,7 @@ func adminSetupPrinterHandler(w http.ResponseWriter, r *http.Request) {
 		// 第 4 步：队列名（去重 + 同 URI 拒绝覆盖）。
 		queues, _ := listExistingQueues(ctx)
 		if existing := findQueueByURI(queues, req.DeviceURI); existing != "" {
-			return nil, fmt.Errorf("该设备已添加为队列 %s，如需重新配置请先删除该队列", existing)
+			return nil, fmt.Errorf("该设备已添加为队列 %s，请在打印机管理中编辑已有队列", existing)
 		}
 		base := req.PrinterName
 		if base == "" {

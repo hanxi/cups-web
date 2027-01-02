@@ -35,7 +35,7 @@ lpstat -p
 
 Choose the device URI and matching model from `lpinfo` output, then create a queue with `lpadmin -p <queue> -E -v <device-URI> -m <model>`. IPP Everywhere printers can use `-m everywhere`. When adding an IPP Everywhere network printer, the bundled driverless first resolves the service name to a numeric address through Avahi before generating the PPD, avoiding the empty PPD caused by `.local` resolution failing inside the fnOS private mount namespace.
 
-Enable **LAN IPP and AirPrint** in the AIO or CUPS FPK app settings, then run `lpadmin -p <queue> -o printer-is-shared=true` inside the package to share a queue. New queues are not shared by default. Other devices can add the queue through `ipp://<NAS-address>:<IPP-port>/printers/<queue>`; the split CUPS package uses the IPP port chosen during installation, and AIO uses `631`. AirPrint also requires LAN UDP 5353 multicast; CUPS reuses fnOS's existing Avahi when available. If discovery fails, connect directly through the IPP address.
+Enable **LAN IPP and AirPrint** in the AIO or CUPS FPK app settings. In AIO, enable sharing under **Administration → Printer management → Manage queue → Edit settings**. You can also run `lpadmin -p <queue> -o printer-is-shared=true` inside the package to share a queue. New queues are not shared by default. Other devices can add the queue through `ipp://<NAS-address>:<IPP-port>/printers/<queue>`; the split CUPS package uses the IPP port chosen during installation, and AIO uses `631`. AirPrint also requires LAN UDP 5353 multicast; CUPS reuses fnOS's existing Avahi when available. If discovery fails, connect directly through the IPP address.
 
 ## Migrate from the old integrated fnOS package
 

@@ -340,8 +340,8 @@
     "pattern": "^conversion produced no PDF$"
   },
   {
-    "key": "api.this_device_already_has_queue_delete_it_before_reconfiguring",
-    "pattern": "^该设备已添加为队列 ([\\s\\S]*?)，如需重新配置请先删除该队列$"
+    "key": "api.existing_queue_edit",
+    "pattern": "^该设备已添加为队列 ([\\s\\S]*?)，(?:请在打印机管理中编辑已有队列|如需重新配置请先删除该队列)$"
   },
   {
     "key": "api.file_too_large_or_invalid_form_maximum_driver_file_size",
@@ -1546,5 +1546,25 @@
   {
     "key": "api.cups_client_missing_setup",
     "pattern": "^未找到 lpadmin 命令（需要 cups-client），无法添加打印机队列$"
+  },
+  {
+    "key": "api.queue_failed",
+    "pattern": "^queue_failed$"
+  },
+  {
+    "key": "api.queue_changed",
+    "pattern": "^queue_changed$"
+  },
+  {
+    "key": "api.queue_jobs",
+    "pattern": "^queue_jobs$"
+  },
+  {
+    "key": "api.queue_busy",
+    "pattern": "^queue_busy$"
+  },
+  {
+    "key": "api.queue_scheduled",
+    "pattern": "^queue_scheduled$"
   }
 ]

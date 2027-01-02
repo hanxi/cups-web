@@ -43,7 +43,7 @@ docker compose up -d
 
 默认 AIO 在一个容器中运行 Web、CUPS 和 CUPS Agent，支持[驱动管理](docs/driver-management.md)、扫描和[添加 Windows 共享打印机](docs/windows-shared-printer.md)。正式版的 `latest` 与 `latest-aio` 指向同一镜像。需要分体部署或从旧版本迁移时，见[快速开始](docs/quick-start.md)。
 
-多台同型号、同序列号的 USB 打印机可按 [USB 物理端口](docs/driver-management.md#usb-端口绑定)分别建队列。
+多台同型号、同序列号的 USB 打印机可按 [USB 物理端口](docs/driver-management.md#usb-端口绑定)分别建队列。更换 Hub 后可在[打印机管理](docs/driver-management.md#队列管理)中批量换绑、核对任务并恢复打印，也可以导出和恢复队列配置。
 
 ARM64 设备可按打印机型号使用内置的 Epson ESC/P-R 驱动，或安装 [ESC/P-R 2 预编译包](docs/driver-management.md)。
 

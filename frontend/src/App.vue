@@ -165,7 +165,7 @@ const managementTabs = computed(() => {
     tabs.push({ name: 'admin', label: 'ui.system_settings', icon: 'i-lucide-settings' })
     tabs.push({ name: 'fonts', label: 'ui.fonts', icon: 'i-lucide-type' })
     if (capabilities.driverManagement) {
-      tabs.push({ name: 'drivers', label: 'ui.drivers', icon: 'i-lucide-puzzle' })
+      tabs.push({ name: 'drivers', label: 'queue.title', icon: 'i-lucide-puzzle' })
     }
   }
   if (canManageKeys.value) {

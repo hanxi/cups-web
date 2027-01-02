@@ -35,7 +35,7 @@ lpstat -p
 
 从 `lpinfo` 结果中选取设备 URI 和相应型号，使用 `lpadmin -p <队列名> -E -v <设备URI> -m <型号>` 建队列。支持 IPP Everywhere 的打印机可使用 `-m everywhere`。添加 IPP Everywhere 网络打印机时，包内 driverless 会先通过 Avahi 把服务名解析为数字地址再生成 PPD，规避飞牛私有挂载命名空间内 `.local` 解析失败导致的空 PPD 问题。
 
-在 AIO 或 CUPS FPK 的应用设置中开启「局域网 IPP 和 AirPrint」，再在包内执行 `lpadmin -p <队列名> -o printer-is-shared=true` 共享指定队列。新队列默认关闭共享。其他设备可通过 `ipp://<NAS 地址>:<IPP 端口>/printers/<队列名>` 添加队列；拆分 CUPS 包的 IPP 端口为安装时设置的端口，AIO 包为 `631`。AirPrint 还需要局域网 UDP 5353 组播，CUPS 优先复用飞牛已有的 Avahi。发现失败时可通过 IPP 地址直连。
+在 AIO 或 CUPS FPK 的应用设置中开启「局域网 IPP 和 AirPrint」，AIO 可在「管理 → 打印机管理 → 管理队列 → 编辑配置」开启共享，也可在包内执行 `lpadmin -p <队列名> -o printer-is-shared=true` 共享指定队列。新队列默认关闭共享。其他设备可通过 `ipp://<NAS 地址>:<IPP 端口>/printers/<队列名>` 添加队列；拆分 CUPS 包的 IPP 端口为安装时设置的端口，AIO 包为 `631`。AirPrint 还需要局域网 UDP 5353 组播，CUPS 优先复用飞牛已有的 Avahi。发现失败时可通过 IPP 地址直连。
 
 ## 从旧的飞牛集成包迁移
 

@@ -20,7 +20,7 @@
 - [通过 API 使用打印预置](print-preset-api.md)
 - [上传预处理（`preprocess`）](upload-preprocess.md) · [示例脚本](upload-preprocess-example.py)
 - [PDF 处理流程](pdf-pipeline.md)
-- [打印机驱动](driver-management.md)
+- [打印机驱动](driver-management.md) · [队列管理与备份](driver-management.md#队列管理)
 - [界面截图](screenshots/README.md)
 
 ## 开发与构建
