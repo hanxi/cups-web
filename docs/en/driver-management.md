@@ -148,14 +148,14 @@ docker compose exec cups driver-install kyocera-m1025d
 docker compose exec cups lpinfo -m | grep -i kyocera   # confirm the PPD landed
 ```
 
-**This repository hosts no Kyocera binary.** Kyocera's driver packages are "All Rights Reserved" with no permission to copy, modify or redistribute, so shipping them in a release would be an infringing redistribution. The installer now downloads them from Kyocera's official channels at install time and verifies both layers (outer-container sha256 plus inner-file md5):
+The installer downloads and verifies the print and scan drivers from Kyocera.
 
 | Component | Official source | Verification |
 | --- | --- | --- |
 | Printing deb (filter + 11 PPDs) | Kyocera China "domestic Linux driver" page, Aliyun OSS direct link, 512 KB | sha256 `71b5b199…` |
 | Scanning driver | Kyocera Europe download centre `SANE_Driver_zip.download.zip`, 32 MB | ZIP sha256 `3076b7ae…` + inner deb md5 `6bf1b5f3…` |
 
-When Kyocera updates a package the check fails loudly and asks you to re-verify against the official page instead of silently installing an unknown binary. Installing implies accepting Kyocera's download terms (the download page carries a "Terms to accept before downloading"); the script only fetches and unpacks — it **never alters the contents of a vendor file**.
+Review Kyocera’s download terms before installing. The installer preserves vendor files and stops on a checksum mismatch.
 
 Why the vendor filter is mandatory: the M1025d belongs to the GDI family (FS-1020MFP / FS-1025MFP / FS-1040 / FS-1060DN / FS-1120MFP / FS-1125MFP / P1025 / P1025d / M1520h / M1025 / M1025d), which has neither PCL nor PostScript. `pxlmono`, `pcl6`, Gutenprint, foomatic, IPP Everywhere and AirPrint all produce nothing. Only Kyocera's `rastertokpsl` turns CUPS raster into the KPSL stream (output starts with the magic `LSPK`).
 
@@ -172,7 +172,7 @@ Scanning is amd64-only for architectural reasons, not permission ones: `libsane-
 
 Three implementation details of the scanning path, all learned the hard way:
 
-- **The vendor backend is never patched**: the `libsane-kyocera.so.1.3.1` shipped in `kyocera-sane` (md5 `9e9517c0…`) makes `scanimage -L` segfault (rc=139) on some distributions (Debian 13 + sane-backends 1.2.1) once USB device `0482:06ce` is attached. The "fixed backend" floating around is, byte for byte, that same vendor binary with **2 bytes changed** (file offsets 133489/133490, identical build-id) — a modification that violates Kyocera's terms. This driver neither uses nor redistributes it. Whether scanning works depends on your distro and firmware; printing is unaffected.
+- On some systems the official backend may crash `scanimage -L` (exit 139) when USB device `0482:06ce` is connected. This can affect discovery of other scanners.
 - Uninstall removes only the four Kyocera backend lines from `dll.conf`, retaining other scanner settings.
 - On Debian trixie a local metadata-only package, `cups-web-kyocera-libsane`, maps the legacy dependency to `libsane1`. Both packages are archived, restored and removed together.
 - **The original official deb must be handed to the package-level snapshot**: scanning artefacts (`/etc/sane.d`, `/usr/local/kyocera`, `/usr/lib/sane`) mostly fall outside the file-level whitelist, so only the `DRIVER_PKG_DIR` package archive restores them completely.

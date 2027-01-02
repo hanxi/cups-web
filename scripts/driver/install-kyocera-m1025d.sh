@@ -30,7 +30,7 @@ SANE_ZIP_SHA256="3076b7ae5e48564568ab7c660da3c77d6059b3fe96056f4df2a38544b579f8a
 SANE_DEB_NAME="kyocera-sane_2.2.1511_amd64.deb"
 SANE_DEB_MD5="6bf1b5f36e933356023d3d8945f305c2"
 
-# arm64 运行时（qemu + sysroot，纯自由软件，由本仓库 release 托管）。
+# arm64 运行时由贡献者托管，允许指定相同内容的镜像。
 DRIVER_ZIP="kyocera-m1025d-arm64-runtime.tar.gz"
 RUNTIME_SHA256="f278f66dfd9c8d49ddbe6e0a0890c962633a0e57795189cd62a69a0853398a91"
 MIRROR_URL="${KYOCERA_RUNTIME_URL:-https://github.com/look0613415/cups-web/releases/download/cups-driver/${DRIVER_ZIP}}"
@@ -107,8 +107,7 @@ _rollback() {
     return 0
 }
 
-# 本脚本唯一的 EXIT trap。⚠️ 顺序不能反：_rollback 要读 postinst 才知道该清哪些
-# postinst 产物（postinst 建的 multiarch 库不归 dpkg 管，purge 不会动它们）。
+# 清理临时目录前，回滚失败安装并恢复临时备份。
 trap '_rollback; rm -rf "${BUILD_DIR}"' EXIT
 
 _verify_md5() {
