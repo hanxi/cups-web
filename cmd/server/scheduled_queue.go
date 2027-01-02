@@ -102,7 +102,7 @@ func refreshScheduledNextRun(task *store.ScheduledPrint, previous store.Schedule
 func recordScheduledExecution(task *store.ScheduledPrint, now time.Time, filename, status, errMsg string) {
 	task.LastRunAt = now.UTC().Format(time.RFC3339)
 	task.LastStatus, task.LastError = status, errMsg
-	if len(task.Files) > 0 && status == "printed" {
+	if len(task.Files) > 0 && (status == "printed" || status == "confirmed") {
 		task.SubmittedCount++
 		task.NextFileIndex++
 		if task.NextFileIndex == len(task.Files) && task.Loop {
@@ -189,13 +189,15 @@ func executeScheduledBatch(s *store.Store, uploads string, task store.ScheduledP
 	if count < 1 || count > 100 {
 		return errors.New("每次打印张数应为 1–100")
 	}
+	retrying := needsPhotoConfirmation(task)
 	resumeEnabled := task.Enabled
 	for i := 0; i < count && !scheduledQueueComplete(task); i++ {
 		file, err := selectedScheduledFile(task)
 		if err != nil {
 			return err
 		}
-		if err := persistScheduledResult(s, task.ID, task.LastRunAt, "running",
+		claim := time.Now().UTC().Format(time.RFC3339Nano)
+		if err := persistScheduledResult(s, task.ID, claim, "running",
 			"上次提交结果未确认，请核实打印机后再恢复任务", task.NextRunAt, false); err != nil {
 			return err
 		}
@@ -215,10 +217,16 @@ func executeScheduledBatch(s *store.Store, uploads string, task store.ScheduledP
 		recordScheduledExecution(&task, now, file.Filename, status, errMsg)
 		finished := execErr != nil || i+1 == count || scheduledQueueComplete(task)
 		snapshot := task
+		// A failed retry says nothing about the original submission. Keep
+		// the failure in history, but require a decision on the same photo.
+		if uncertain || (retrying && execErr != nil) {
+			snapshot.LastStatus = "running"
+			snapshot.LastRunAt = claim
+		}
 		snapshot.Enabled = finished && !uncertain && resumeEnabled && !scheduledQueueComplete(task)
 		if !finished {
-			snapshot.LastStatus = "running"
-			snapshot.LastError = "批次未完成，请核实打印机后再恢复任务"
+			snapshot.LastStatus = "interrupted"
+			snapshot.LastError = ""
 		}
 		if err := s.WithTx(context.Background(), false, func(tx *sql.Tx) error {
 			return store.SaveScheduledExecution(context.Background(), tx, &snapshot)

@@ -27,7 +27,7 @@
 
 </div>
 
-在浏览器中预览和打印 PDF、Office、OpenDocument（ODT、ODS、ODP）、OFD、图片和文本。支持多用户、打印预置、定时打印和历史记录重打。手机上可从顶部直接进入「扫描」，按可用状态查找设备。
+在浏览器中预览和打印 PDF、Office、OpenDocument（ODT、ODS、ODP）、OFD、图片和文本。支持多用户、打印预置、定时打印和历史记录重打。定时照片队列遇到提交结果不明时会暂停，核实后可确认已打印或仅重打本张。手机上可从顶部直接进入「扫描」，按可用状态查找设备。
 
 [![打印设置与 PDF 预览](docs/screenshots/print-preview-desktop.png)](docs/screenshots/README.md)
 

@@ -23,6 +23,8 @@ Create a schedule for one file or a photo queue. Set the time in the server’s 
 
 Add up to 100 JPG, PNG or GIF images. Drag to reorder, then choose daily, weekly or monthly printing. Setting **Photos per run** to 3 and copies to 2 submits three jobs for six copies in total. A looping queue wraps to the first photo. Create a new schedule to change photos or their order.
 
+If a batch stops between photos, the queue pauses with progress saved. Continue from the next photo. If a submission is uncertain, check the printer or CUPS queue first. **Confirm printed** records your confirmation and advances one photo without printing. **Retry this photo only** resubmits the current photo and may produce duplicates. Both actions preserve the scheduled time and leave the queue paused. You cannot edit or resume a queue while confirmation is pending. If a retry fails, the queue records the error and still requires confirmation for the original photo.
+
 ## Scan a multipage PDF
 
 The device list groups available scanners first. If you already selected a device, background checks keep your selection. If it becomes unavailable, check the connection and select **Refresh devices**, or choose another scanner.

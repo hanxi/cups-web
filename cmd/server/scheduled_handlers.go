@@ -136,7 +136,7 @@ func mapScheduledPrint(rec store.ScheduledPrint) scheduledPrintResponse {
 		RunAt:           rec.RunAt,
 		NextRunAt:       rec.NextRunAt,
 		LastRunAt:       rec.LastRunAt,
-		LastStatus:      rec.LastStatus,
+		LastStatus:      scheduledRecoveryStatus(rec),
 		LastError:       rec.LastError,
 		Enabled:         rec.Enabled,
 
@@ -342,6 +342,10 @@ func scheduledUpdateHandler(w http.ResponseWriter, r *http.Request) {
 		writeScheduledAccessError(w, err)
 		return
 	}
+	if needsPhotoConfirmation(current) {
+		writeJSONError(w, http.StatusConflict, "请先确认上一张照片的提交结果")
+		return
+	}
 	if payload.Source != "" && payload.Source != current.Source {
 		writeJSONError(w, http.StatusBadRequest, "不能修改定时任务的图片来源")
 		return
@@ -491,9 +495,31 @@ func scheduledRunNowHandler(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusConflict, "照片已全部提交")
 		return
 	}
+	query := r.URL.Query()
+	action := query.Get("action")
+	if !validScheduledAction(task, action, query.Get("claim"), query.Has("claim")) {
+		releaseScheduledTask(id)
+		writeJSONError(w, http.StatusConflict, "请刷新任务并确认当前照片的提交结果")
+		return
+	}
+	if action == "confirm" {
+		defer releaseScheduledTask(id)
+		if err := confirmScheduledPhoto(r.Context(), appStore, task); err != nil {
+			writeJSONError(w, http.StatusInternalServerError, "保存确认结果失败")
+			return
+		}
+		writeJSON(w, map[string]bool{"ok": true})
+		return
+	}
 	go func() {
 		defer releaseScheduledTask(id)
-		if err := executeScheduledOccurrence(appStore, uploadDir, task, time.Now(), true, executeScheduled); err != nil {
+		var err error
+		if action == "retry" {
+			err = retryScheduledPhoto(appStore, uploadDir, task, executeScheduled)
+		} else {
+			err = executeScheduledOccurrence(appStore, uploadDir, task, time.Now(), true, executeScheduled)
+		}
+		if err != nil {
 			log.Printf("[scheduler] manual task #%d failed: %v", id, err)
 		}
 	}()

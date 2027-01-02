@@ -27,7 +27,7 @@
 
 </div>
 
-Preview and print PDFs, Office files, OpenDocument files (ODT, ODS, ODP), OFD documents, images and text in your browser. Save presets, schedule jobs and reprint from each user’s history. On mobile, open Scan from the top bar to see scanners grouped by availability.
+Preview and print PDFs, Office files, OpenDocument files (ODT, ODS, ODP), OFD documents, images and text in your browser. Save presets, schedule jobs and reprint from each user’s history. Scheduled photo queues pause on uncertain submissions so you can confirm or retry one photo. On mobile, open Scan from the top bar to see scanners grouped by availability.
 
 [![Print settings and PDF preview](docs/screenshots/print-preview-desktop.png)](docs/en/screenshots/README.md)
 

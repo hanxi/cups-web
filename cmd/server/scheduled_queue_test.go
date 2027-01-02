@@ -571,3 +571,142 @@ func TestScheduledUploadAccessBusyAndCleanup(t *testing.T) {
 		t.Fatal("legacy upload became queue")
 	}
 }
+
+func TestScheduledBatchInterruptedBetweenPhotos(t *testing.T) {
+	s, user := scheduledTestStore(t)
+	task := insertScheduledTestTask(t, s, user)
+	task.PhotosPerRun = 2
+	now, _ := time.Parse(time.RFC3339, task.NextRunAt)
+	calls := 0
+	err := executeScheduledOccurrence(s, "", task, now, false, func(*store.Store, string, store.ScheduledPrint) (string, error) {
+		calls++
+		_, err := s.DB.Exec(`CREATE TRIGGER stop_next_claim BEFORE UPDATE OF last_status ON scheduled_prints WHEN OLD.submitted_count = 1 BEGIN SELECT RAISE(FAIL,'stopped'); END`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return "printed", nil
+	})
+	saved := readScheduledTestTask(t, s, task.ID)
+	if err == nil || calls != 1 || saved.Enabled || saved.LastStatus != "interrupted" || saved.NextFileIndex != 1 || saved.SubmittedCount != 1 {
+		t.Fatalf("unexpected checkpoint: %+v err=%v", saved, err)
+	}
+}
+
+func TestScheduledBatchRestartAndConfirm(t *testing.T) {
+	s, user := scheduledTestStore(t)
+	previous := appStore
+	appStore = s
+	t.Cleanup(func() { appStore = previous })
+	task := insertScheduledTestTask(t, s, user)
+	task.PhotosPerRun = 2
+	now := time.Now().AddDate(0, 0, -3)
+	task.NextRunAt = now.UTC().Format(time.RFC3339)
+	err := executeScheduledOccurrence(s, "", task, now, false, func(_ *store.Store, _ string, selected store.ScheduledPrint) (string, error) {
+		if selected.Filename == "01.png" {
+			return "printed", nil
+		}
+		return "running", &ipp.SubmissionUncertainError{Err: errors.New("timeout")}
+	})
+	if !ipp.IsSubmissionUncertain(err) {
+		t.Fatal(err)
+	}
+	schedulerTick(s, "")
+	saved := readScheduledTestTask(t, s, task.ID)
+	if saved.Enabled || saved.LastStatus != "running" || saved.NextFileIndex != 1 || saved.SubmittedCount != 1 {
+		t.Fatalf("restart changed progress: %+v", saved)
+	}
+	for _, tc := range []struct {
+		query string
+		want  int
+	}{
+		{"", 409}, {"?action=confirm&claim=stale", 409}, {"?action=confirm&claim=" + saved.LastRunAt, 200}, {"?action=confirm&claim=" + saved.LastRunAt, 409},
+	} {
+		want := tc.want
+		req := httptest.NewRequest("POST", "/run"+tc.query, nil)
+		req = mux.SetURLVars(req, map[string]string{"id": strconv.FormatInt(task.ID, 10)})
+		req = req.WithContext(auth.WithSession(req.Context(), auth.Session{UserID: user.ID, Role: user.Role}))
+		w := httptest.NewRecorder()
+		scheduledRunNowHandler(w, req)
+		if w.Code != want {
+			t.Fatalf("got %d want %d: %s", w.Code, want, w.Body.String())
+		}
+	}
+	actual := readScheduledTestTask(t, s, task.ID)
+	if actual.Enabled || actual.SubmittedCount != 2 || actual.NextFileIndex != 2 || actual.NextRunAt != saved.NextRunAt || !scheduledQueueComplete(actual) {
+		t.Fatalf("bad confirmation: %+v", actual)
+	}
+}
+
+func TestScheduledRetryOnePhoto(t *testing.T) {
+	s, user := scheduledTestStore(t)
+	task := insertScheduledTestTask(t, s, user)
+	task.PhotosPerRun = 9
+	task.Enabled = false
+	task.LastStatus = "running"
+	calls := 0
+	err := retryScheduledPhoto(s, "", task, func(_ *store.Store, _ string, selected store.ScheduledPrint) (string, error) {
+		calls++
+		if selected.Filename != "01.png" {
+			t.Fatalf("retried %s", selected.Filename)
+		}
+		return "printed", nil
+	})
+	saved := readScheduledTestTask(t, s, task.ID)
+	if err != nil || calls != 1 || saved.Enabled || saved.NextFileIndex != 1 || saved.SubmittedCount != 1 || saved.NextRunAt != task.NextRunAt {
+		t.Fatalf("retry: %+v err=%v", saved, err)
+	}
+}
+
+func TestScheduledRetryFailureKeepsConfirmation(t *testing.T) {
+	s, user := scheduledTestStore(t)
+	task := insertScheduledTestTask(t, s, user)
+	task.Enabled = false
+	task.LastStatus = "running"
+	task.LastRunAt = "2026-01-01T00:00:00Z"
+	offline := errors.New("printer offline")
+	err := retryScheduledPhoto(s, "", task, func(*store.Store, string, store.ScheduledPrint) (string, error) { return "failed", offline })
+	saved := readScheduledTestTask(t, s, task.ID)
+	if !errors.Is(err, offline) || !needsPhotoConfirmation(saved) || saved.NextFileIndex != 0 || saved.SubmittedCount != 0 || saved.NextRunAt != task.NextRunAt || saved.LastRunAt == task.LastRunAt {
+		t.Fatalf("lost pending submission: %+v err=%v", saved, err)
+	}
+	if len(saved.History) != 1 || saved.History[0].Status != "failed" || saved.History[0].Error != offline.Error() {
+		t.Fatalf("retry error missing: %+v", saved.History)
+	}
+}
+
+func TestPendingPhotoBlocksUpdate(t *testing.T) {
+	s, user := scheduledTestStore(t)
+	task := insertScheduledTestTask(t, s, user)
+	previous := appStore
+	appStore = s
+	t.Cleanup(func() { appStore = previous })
+	if err := persistScheduledResult(s, task.ID, "", "running", "", task.NextRunAt, false); err != nil {
+		t.Fatal(err)
+	}
+	for _, enabled := range []*bool{nil, new(true)} {
+		body, err := json.Marshal(scheduledUpdatePayload{PrinterURI: task.PrinterURI, Copies: 10, Enabled: enabled, ScheduleType: store.ScheduleDaily, ScheduleTime: "09:00"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		req := httptest.NewRequest("PUT", "/", bytes.NewReader(body))
+		req = mux.SetURLVars(req, map[string]string{"id": strconv.FormatInt(task.ID, 10)})
+		req = req.WithContext(auth.WithSession(req.Context(), auth.Session{UserID: user.ID, Role: user.Role}))
+		w := httptest.NewRecorder()
+		scheduledUpdateHandler(w, req)
+		saved := readScheduledTestTask(t, s, task.ID)
+		if w.Code != http.StatusConflict || saved.Copies != task.Copies || !needsPhotoConfirmation(saved) {
+			t.Errorf("update returned %d, copies=%d", w.Code, saved.Copies)
+		}
+	}
+}
+
+func TestLegacyScheduledCheckpoint(t *testing.T) {
+	task := store.ScheduledPrint{Files: []store.ScheduledFile{{Filename: "01.png"}}, LastStatus: "running", LastError: "批次未完成，请核实打印机后再恢复任务"}
+	if mapScheduledPrint(task).LastStatus != "interrupted" || needsPhotoConfirmation(task) {
+		t.Fatal("completed checkpoint should allow resuming")
+	}
+	task.LastError = "上次提交结果未确认，请核实打印机后再恢复任务"
+	if !needsPhotoConfirmation(task) {
+		t.Fatal("in-flight legacy submission must stay paused")
+	}
+}

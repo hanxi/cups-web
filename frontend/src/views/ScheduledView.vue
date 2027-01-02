@@ -62,19 +62,29 @@
               <span>{{ t('ui.next_run') }}{{ rec.completed ? '—' : formatTime(rec.nextRunAt) }}</span>
               <span v-if="rec.lastRunAt">{{ t('ui.last_run') }}{{ formatTime(rec.lastRunAt) }}</span>
             </div>
-            <div v-if="rec.lastError && !rec.running" class="text-xs text-error truncate"> {{ t('ui.last_error') }}{{ translateError(rec.lastError) }}
+            <div v-if="rec.lastError && !rec.running && !needsConfirmation(rec) && rec.lastStatus !== 'interrupted'" class="text-xs text-error truncate"> {{ t('ui.last_error') }}{{ translateError(rec.lastError) }}
             </div>
           </div>
           <div class="flex items-center gap-1 flex-shrink-0">
-            <UButton size="xs" variant="ghost" icon="i-lucide-play" :loading="rec.running || rec._running" :disabled="(rec.completed && rec.source !== 'bing') || rec.running" @click="runNow(rec)">{{ rec.files?.length ? t('ui.print_next_batch') : t('ui.run_now') }}</UButton>
-            <UButton size="xs" variant="ghost" :icon="rec.enabled ? 'i-lucide-pause' : 'i-lucide-play-circle'" :disabled="rec.completed || rec.running" @click="toggleEnabled(rec)">
+            <UButton size="xs" variant="ghost" v-if="!needsConfirmation(rec)" icon="i-lucide-play" :loading="rec.running || rec._running" :disabled="(rec.completed && rec.source !== 'bing') || rec.running" @click="runNow(rec)">{{ rec.files?.length ? t('ui.print_next_batch') : t('ui.run_now') }}</UButton>
+            <UButton size="xs" variant="ghost" :icon="rec.enabled ? 'i-lucide-pause' : 'i-lucide-play-circle'" :disabled="rec.completed || rec.running || needsConfirmation(rec)" @click="toggleEnabled(rec)">
               {{ rec.enabled ? t('ui.pause') : t('ui.resume') }}
             </UButton>
-            <UButton size="xs" variant="ghost" icon="i-lucide-pencil" :disabled="rec.running" @click="openEdit(rec)">{{ t('ui.edit') }}</UButton>
+            <UButton size="xs" variant="ghost" icon="i-lucide-pencil" :disabled="rec.running || needsConfirmation(rec)" @click="openEdit(rec)">{{ t('ui.edit') }}</UButton>
             <UButton size="xs" variant="ghost" color="error" icon="i-lucide-trash-2" :disabled="rec.running" @click="confirmDelete(rec)">{{ t('ui.delete') }}</UButton>
           </div>
         </div>
         <div v-if="rec.files?.length" class="mt-4 space-y-3">
+          <div v-if="needsConfirmation(rec)" class="space-y-2 text-sm">
+            <p class="break-words">{{ t('ui.check_photo', { name: rec.files[rec.nextFileIndex]?.filename }) }}</p>
+            <p v-if="rec.history?.[0]?.status === 'failed' && rec.history[0].error === rec.lastError" class="break-words text-error">
+              {{ t('ui.last_error') }}{{ translateError(rec.lastError) }}
+            </p>
+            <div class="flex flex-wrap gap-2">
+              <UButton size="sm" :disabled="rec._running" @click="runNow(rec, 'confirm')">{{ t('ui.confirm_photo') }}</UButton>
+              <UButton size="sm" variant="outline" color="warning" :disabled="rec._running" @click="runNow(rec, 'retry')">{{ t('ui.retry_photo') }}</UButton>
+            </div>
+          </div>
           <div class="flex items-center justify-between text-sm">
             <span>{{ t(rec.loop ? 'ui.queue_cycle_progress' : 'ui.queue_progress', { submitted: rec.nextFileIndex, count: rec.files.length }) }} <span v-if="rec.loop" class="text-muted"> · {{ t('ui.queue_total', { count: rec.submittedCount }) }}</span>
             </span>
@@ -110,7 +120,7 @@
               <span class="text-muted shrink-0">{{ formatTime(run.runAt) }}</span>
               <span class="min-w-0 flex-1 truncate" :title="run.filename">{{ run.filename }}</span>
               <span :class="run.status === 'failed' ? 'text-error' : 'text-muted'" :title="translateError(run.error)">
-                {{ run.status === 'printed' ? t('ui.submitted') : run.status === 'running' ? t('ui.result_awaiting_confirmation') : run.status === 'skipped' ? t('ui.skipped') : t('ui.failed') }}
+                {{ run.status === 'confirmed' ? t('ui.photo_confirmed') : run.status === 'printed' ? t('ui.submitted') : run.status === 'running' ? t('ui.result_awaiting_confirmation') : run.status === 'skipped' ? t('ui.skipped') : t('ui.failed') }}
               </span>
             </div>
           </div>
@@ -511,6 +521,8 @@ function weekdayLabel(w) {
   return [t('ui.sunday'), t('ui.monday'), t('ui.tuesday'), t('ui.wednesday'), t('ui.thursday'), t('ui.friday'), t('ui.saturday')][((w % 7) + 7) % 7]
 }
 function lastStatusLabel(s) {
+  if (s === 'confirmed') return t('ui.photo_confirmed')
+  if (s === 'interrupted') return t('ui.batch_interrupted')
   if (s === 'running') return t('ui.result_awaiting_confirmation')
   if (s === 'printed') return t('ui.last_run_submitted')
   if (s === 'failed') return t('ui.last_run_failed')
@@ -519,7 +531,7 @@ function lastStatusLabel(s) {
 }
 function lastStatusColor(s) {
   if (s === 'printed') return 'success'
-  if (s === 'running') return 'warning'
+  if (s === 'running' || s === 'interrupted') return 'warning'
   if (s === 'failed') return 'error'
   if (s === 'skipped') return 'warning'
   return 'neutral'
@@ -742,12 +754,18 @@ async function saveEdit(v) {
   toast.add({ title: t('ui.updated'), color: 'success', icon: 'i-lucide-check-circle' })
 }
 
-async function runNow(rec) {
+function needsConfirmation(rec) {
+  return rec.files?.length && !rec.enabled && !rec.completed && !rec.running && rec.lastStatus === 'running'
+}
+
+async function runNow(rec, action = '') {
+  const query = action ? '?' + new URLSearchParams({ action, claim: rec.lastRunAt }) : ''
+  if (action && !confirm(t(action === 'retry' ? 'ui.retry_warning' : 'ui.confirm_warning', { name: rec.files[rec.nextFileIndex].filename }))) return
   rec._running = true
   try {
-    const resp = await apiFetch(`/api/scheduled-prints/${rec.id}/run`, { method: 'POST' }, () => emit('logout'))
+    const resp = await apiFetch(`/api/scheduled-prints/${rec.id}/run${query}`, { method: 'POST' }, () => emit('logout'))
     if (!resp.ok) throw new Error(await readError(resp))
-    toast.add({ title: t('ui.submitting_to_printer'), color: 'success', icon: 'i-lucide-check-circle' })
+    toast.add({ title: t(action === 'confirm' ? 'ui.photo_confirmed' : 'ui.submitting_to_printer'), color: 'success', icon: 'i-lucide-check-circle' })
     await loadRecords()
   } catch (e) {
     toast.add({ title: t('ui.could_not_run_now'), description: e.message, color: 'error', icon: 'i-lucide-x-circle' })
