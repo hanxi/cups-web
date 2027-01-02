@@ -192,13 +192,13 @@ async function inspectPDF(pdf, check) {
   }
 }
 
-async function checkFixture(context, file, expectedPages) {
+async function checkFixture(context, file, expectedPages, wasmDigest) {
   await withPrintPage(context, file, message => message === layoutWarning && 'accept', async page => {
     const documentAssets = new Map()
     page.on('request', request => {
       const url = new URL(request.url())
       if (url.pathname === '/docconvert-worker.js' || url.pathname.startsWith('/docconvert/')) {
-        documentAssets.set(url.pathname, url.searchParams.get('v'))
+        documentAssets.set(url.pathname, url.searchParams)
       }
     })
     await page.locator('input[type=file]').setInputFiles(fileURLToPath(new URL(file, corpus)))
@@ -215,10 +215,14 @@ async function checkFixture(context, file, expectedPages) {
         assert.equal(secondPage.split('’').length - 1, 2, 'page 2 contains both searchable curly apostrophes')
       }
       if (file === 'office/hello.ofd') {
-        const revision = documentAssets.get('/docconvert-worker.js')
+        const worker = documentAssets.get('/docconvert-worker.js')
+        const revision = worker?.get('v')
         assert.match(revision, /^[a-f0-9]{64}$/, 'document worker is loaded by asset revision')
-        for (const asset of ['wasm_exec.js', 'docconvert.wasm', 'NotoSansSC.ttf']) {
-          assert.equal(documentAssets.get(`/docconvert/${asset}`), revision, `${asset} uses the worker revision`)
+        assert.match(wasmDigest, /^[a-f0-9]{64}$/, 'component has a SHA-256 digest')
+        assert.equal(worker.get('wasm'), wasmDigest, 'worker references the installed component')
+        assert.equal(documentAssets.get('/docconvert/docconvert.wasm')?.get('sha256'), wasmDigest, 'WASM request uses the component digest')
+        for (const asset of ['wasm_exec.js', 'NotoSansSC.ttf']) {
+          assert.equal(documentAssets.get(`/docconvert/${asset}`)?.get('v'), revision, `${asset} uses the worker revision`)
         }
         // The compact fallback may split words into several PDF.js runs.
         const text = contents[0].items.map(item => item.str).join('').replace(/\s/g, '')
@@ -497,9 +501,9 @@ try {
   assert.ok(kaiLicense.ok() && (await kaiLicense.text()).includes('ARPHIC PUBLIC LICENSE'), 'Kai font license is served with the browser assets')
   if (variant === 'web') {
     await checkServerFallback(context)
-    await checkFixture(context, 'office/hello.ofd', 1)
+    await checkFixture(context, 'office/hello.ofd', 1, component.sha256)
   } else {
-    for (const [file, pages] of fixtures) await checkFixture(context, file, pages)
+    for (const [file, pages] of fixtures) await checkFixture(context, file, pages, component.sha256)
     await checkLocalPreviewFallback(context)
     await checkPrintAfterPreviewFailure(context)
     await checkRepair(context, false)
