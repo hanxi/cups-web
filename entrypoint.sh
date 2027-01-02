@@ -193,6 +193,27 @@ if command -v ipp-usb >/dev/null 2>&1; then
     (ipp-usb >/var/log/ipp-usb/ipp-usb.log 2>&1 &) || true
 fi
 
+# ══════════════════════════════════════════════════════════════
+# 6b. cups-autosetup (optional, off by default)
+# ══════════════════════════════════════════════════════════════
+# Printer auto-discovery + tiered driver matching (vendor PPD -> driverless ->
+# generic fallback). Files live in /opt/cups-autosetup and are NOT installed as
+# a system command, NOT registered as a service and do NOT touch any queue
+# unless CUPS_AUTOSETUP=1 is explicitly set. Only then it runs with --event
+# (USB topology trigger, 60s network sweep) and logs to /var/log/cups-autosetup.log.
+if [[ "${CUPS_AUTOSETUP:-0}" == "1" ]]; then
+    if [ -f /opt/cups-autosetup/cups-autosetup.sh ]; then
+        install -m 0755 /opt/cups-autosetup/cups-autosetup.sh /usr/local/sbin/cups-autosetup.sh
+        # put the config in place on first enable; keep user edits on restart
+        [ -f /etc/cups-autosetup.conf ] ||
+            install -m 0644 /opt/cups-autosetup/cups-autosetup.conf /etc/cups-autosetup.conf
+        echo "[entrypoint] starting cups-autosetup --event (CUPS_AUTOSETUP=1); log: /var/log/cups-autosetup.log"
+        /usr/local/sbin/cups-autosetup.sh --event >> /var/log/cups-autosetup.log 2>&1 &
+    else
+        echo "[entrypoint] WARN: CUPS_AUTOSETUP=1 but /opt/cups-autosetup/cups-autosetup.sh is missing, skipped"
+    fi
+fi
+
 # 7. Keep the driver-side PDF-to-PostScript renderer on upgraded CUPS volumes.
 if [ -f /etc/cups/cups-browsed.conf ] && ! grep -q '^[[:space:]]*PdftopsRenderer' /etc/cups/cups-browsed.conf; then
     printf '\n# Use Ghostscript for PDF->PostScript conversion (issue #105)\nPdftopsRenderer gs\n' >> /etc/cups/cups-browsed.conf
