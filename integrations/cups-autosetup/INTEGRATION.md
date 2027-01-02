@@ -57,10 +57,10 @@ cups-autosetup.sh --vendor-view    # 厂商 backend 枚举出来的设备与型�
 ## 注意
 
 - **会自动建队列**：启用后新发现的设备会被建成 `AUTO-<型号>-<hash>`（前缀见 `QUEUE_PREFIX`）。不想要前缀就改配置。
-- **会自动换 PPD**：`AUTO_UPGRADE_PPD=1`（默认）时，PPD 库出现新文件后，原本用免驱/通用兜底的队列会换成新装的专用 PPD（旧 PPD 备份在 `/var/lib/cups-autosetup/ppd-backup/`）。不想要就设 `0`。
+- **会自动换 PPD**：显式设置 `AUTO_UPGRADE_PPD=1`（默认关闭）时，PPD 库出现新文件后，原本用免驱/通用兜底的队列会换成新装的专用 PPD（旧 PPD 备份在 `/var/lib/cups-autosetup/ppd-backup/`）。不想要就设 `0`。
 - **容器权限**：USB 打印机需要宿主把 `/dev/bus/usb` 挂进来；网络打印机只需容器能访问对应网段。容器内一般没有 `systemd-udevd`，所以 USB 触发靠 `/sys`、`/dev/bus/usb` 的拓扑比对，不是 udev 事件。
-- **手动改过的驱动不会被覆盖**（`AUTO_FREEZE_MANUAL=1`，v1.9 起）：脚本每次写 PPD 都记下 md5 基线，之后发现某条队列的 PPD 被人换过，就把它冻结进 `/var/lib/cups-autosetup/pinned.tsv` 并永不再动（`--force` 也不动）；要交回脚本管用 `--unpin <队列>`。1.9 之前的老队列首次只"接管现状"记基线，那一轮不动。
-- **不碰局域网 CUPS 分享出来的队列**（`EXCLUDE_CUPS_SHARED=1`），也不会动别人手工配的打印机，除非你自己把 `UPGRADE_PPD_PREFIXES` 放开。
+- **手动改过的驱动不会被覆盖**（`AUTO_FREEZE_MANUAL=1`，v1.9 起）：脚本每次写 PPD 都记下 md5 基线，之后发现某条队列的 PPD 被人换过，就把它冻结进 `/var/lib/cups-autosetup/pinned.tsv` 并永不再动（`--force` 也不动）；要交回脚本管用 `--unpin <队列>`。有创建记录但缺少基线的队列首次只"接管现状"记基线，那一轮不动。
+- **不碰局域网 CUPS 分享出来的队列**（`EXCLUDE_CUPS_SHARED=1`），也不会动别人手工配的打印机，即使加上 `--force` 也要求队列名和设备 URI 均匹配脚本的创建记录。
 
 ## 上游
 

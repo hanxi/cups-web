@@ -42,3 +42,9 @@
 ## 数据备份
 
 默认 Compose 升级前，等待打印完成并停止服务。备份 `.etc`（队列和 PPD）、`.drivers`（驱动）、`.data`（数据库、字体和转换组件）、`.uploads`（打印文件）、`.scans`（扫描文件）及 `.env`。恢复时放回原目录再启动。桥接配置使用命名卷，请按对应 Compose 文件备份。
+
+## 打印机自动发现
+
+在受信任的局域网中，可在 `.env` 设置 `CUPS_AUTOSETUP=1` 并执行 `docker compose up -d`。自动发现默认关闭。启用后会为新设备创建队列，按专用 PPD、免驱、通用驱动的顺序匹配。Compose 使用独立卷保存队列记录和冻结状态。
+
+自动更换驱动也默认关闭。`AUTO_UPGRADE_PPD=1` 仅允许升级脚本创建且队列名及设备 URI 仍匹配的队列。详见[自动发现](../integrations/cups-autosetup/INTEGRATION.md)。

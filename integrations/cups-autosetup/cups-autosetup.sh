@@ -57,10 +57,10 @@ MODEL_GATE_IF_PHYS_UNKNOWN=${MODEL_GATE_IF_PHYS_UNKNOWN:-1}
 # 所以给得很小：USB 打印机插上去 2~3 秒内就会触发一轮，不用等 WATCH_INTERVAL。
 EVENT_INTERVAL=${EVENT_INTERVAL:-3}
 # ---- PPD 后补升级（已有队列改用后来才装上的驱动）----
-# 1 = PPD 索引发现新 PPD 时，自动检查已有队列能不能从免驱/通用兜底换成专用 PPD（默认开）
+# 1 = PPD 索引发现新 PPD 时，自动检查已有队列能不能从免驱/通用兜底换成专用 PPD（默认关闭）
 # 0 = 只在手工执行 --upgrade-ppd 时才检查
-AUTO_UPGRADE_PPD=${AUTO_UPGRADE_PPD:-1}
-# 只动这些前缀的队列；留空或 * = 所有队列（默认）。填 AUTO- 就只动自己建的那批
+AUTO_UPGRADE_PPD=${AUTO_UPGRADE_PPD:-0}
+# 只动这些前缀的队列；留空或 * = 脚本创建的队列（默认）。填 AUTO- 就只动自己建的那批
 UPGRADE_PPD_PREFIXES=${UPGRADE_PPD_PREFIXES:-*}
 # 哪些建队方式允许被自动换 PPD；specialist/vendor-ppd/rule 属于已经用了专用 PPD，
 # 默认只升不降（要连它们一起换得 --force）
@@ -738,7 +738,16 @@ uri_taken() {
 
 # 返回 0=已建 1=失败 4=仅 dry-run
 # model 为绝对路径（PPD 文件）时用 -P，为 model 名（everywhere / drv:///）时用 -m
-add_queue() { # name uri model
+# lpadmin -p 也能修改队列，无法确认名称空闲时禁止写入。
+name_available() {
+	listing=$(LC_ALL=C lpstat -v 2>&1) || [ "$listing" = "lpstat: No destinations added." ] || return 1
+	printf '%s\n' "$listing" | awk -v name="$1" '
+		/^device for / { sub(/^device for /,""); sub(/:.*/,"")
+			if (tolower($0) == tolower(name)) exit 1 }'
+}
+
+add_queue() {
+	name_available "$1" || return 1 # name uri model
 	case "$3" in
 	/*)
 		if [ "$DRY_RUN" = "1" ]; then
@@ -757,7 +766,6 @@ add_queue() { # name uri model
 	esac
 	if [ $? -ne 0 ]; then
 		log "建队列失败: $1 → $3（$err）"
-		lpadmin -x "$1" >/dev/null 2>&1
 		return 1
 	fi
 	return 0
@@ -903,9 +911,9 @@ queue_uris() {
 # 所以只认"建队方式"那几种，取最后一条。
 method_of_uri() {
 	[ -s "$STATE" ] || return 1
-	awk -F'\t' -v u="$1" '
-		$1 == u && ($2 == "specialist" || $2 == "vendor-ppd" || $2 == "driverless" ||
-			$2 == "fallback" || $2 == "rule") { m = $2 }
+	awk -F'\t' -v u="$1" -v q="$2" '
+		$3 == q && ($2 == "specialist" || $2 == "vendor-ppd" || $2 == "driverless" ||
+			$2 == "fallback" || $2 == "rule") { m = ($1 == u ? $2 : "") }
 		END { if (m == "") exit 1; print m }' "$STATE"
 }
 
@@ -949,6 +957,7 @@ upgrade_scan() { # apply(0/1)
 	queue_uris | while IFS='	' read -r q uri; do
 		[ -n "${q:-}" ] && [ -n "${uri:-}" ] || continue
 		# 只看指定前缀的队列（留空或 * = 所有队列）
+		kind=$(method_of_uri "$uri" "$q") || continue
 		_matched=0
 		case "${UPGRADE_PPD_PREFIXES:-*}" in '' | '*') _matched=1 ;; esac
 		if [ "$_matched" = "0" ]; then
@@ -966,14 +975,6 @@ upgrade_scan() { # apply(0/1)
 		fi
 
 		rec=$(printf '%s\n' "$list" | awk -F'\t' -v u="$uri" '$2 == u { print; exit }')
-		if [ -z "$rec" ]; then
-			# 队列里的 URI 与 backend 报的写法常差一点（端口、尾斜杠、socket vs lpd），
-			# 退一步按主机名/IP 找同一台设备，别因为字符串不等就说"不在线"
-			_host=$(printf '%s' "$uri" | sed 's#^[a-z]*://##; s#/.*$##; s#:[0-9]*$##')
-			[ -n "$_host" ] && rec=$(printf '%s\n' "$list" | awk -F'\t' -v h="$_host" '{
-				u = $2; sub(/^[a-z]*:\/\//, "", u); sub(/\/.*/, "", u); sub(/:[0-9]+$/, "", u);
-				if (u == h) { print; exit } }')
-		fi
 		if [ -z "$rec" ]; then
 			[ "$vv" = "1" ] &&
 				printf '%-30s %-11s %-46s %s\n' "$q" "-" "-" "设备当前不在线，跳过"
@@ -1020,11 +1021,6 @@ upgrade_scan() { # apply(0/1)
 		fi
 
 		cur_ppd="$PPD_STATE_DIR/$q.ppd"
-		kind=$(method_of_uri "$uri" 2>/dev/null) || kind=""
-		[ -z "$kind" ] && kind=$(ppd_kind_of "$q")
-
-		# 手动改过就不许覆盖：拿"脚本当初写进去的那份 PPD"的 md5 跟现在比，
-		# 对不上就认定有人手动改过，当场冻结并写进 pinned.tsv，之后永远跳过。
 		if [ "$AUTO_FREEZE_MANUAL" = "1" ]; then
 			_am=$(applied_md5 "$q") || _am=""
 			_cm=$(md5_of "$cur_ppd") || _cm=""
@@ -1114,6 +1110,7 @@ upgrade_scan() { # apply(0/1)
 }
 
 run_once() {
+	INDEX_REBUILT=0
 	ensure_index
 	rotate_log
 	vendor_scan
@@ -1349,13 +1346,11 @@ run_once() {
 					method="driverless"
 					model="everywhere"
 					why="[dry-run] 将尝试 -m everywhere"
-				elif lpadmin -p "$qname" -v "$uri" -m everywhere -E \
+				elif name_available "$qname" && lpadmin -p "$qname" -v "$uri" -m everywhere -E \
 					-o printer-is-shared=false >/dev/null 2>&1; then
 					method="driverless"
 					model="everywhere"
 					why="IPP Everywhere 现场生成 PPD"
-				else
-					lpadmin -x "$qname" >/dev/null 2>&1
 				fi
 				;;
 			esac
@@ -1468,7 +1463,8 @@ for a in "$@"; do
 	esac
 done
 
-mkdir -p "$STATE_DIR" 2>/dev/null
+mkdir -p "$STATE_DIR" 2>/dev/null || exit 1
+exec 9>"$STATE_DIR/.lock"
 
 case "$ACTION" in
 index)
@@ -1594,13 +1590,13 @@ usbid)
 	echo "  /sys/bus/usb/devices      $([ -d "${SYSFS_ROOT:-}/sys/bus/usb/devices" ] && echo 有 || echo 无)"
 	;;
 event)
-	if mkdir "$STATE_DIR/.lock.d" 2>/dev/null; then
-		trap 'rm -rf "$STATE_DIR/.lock.d"; exit 0' INT TERM
+	if flock -n 9; then
+		trap 'exit 0' INT TERM
 		log "事件模式启动：USB 拓扑一变立刻跑一轮（每 ${EVENT_INTERVAL}s 探测），网络设备每 ${WATCH_INTERVAL}s 兜底全扫"
 		last_fp=$(usb_fingerprint)
 		tick=$(date +%s)
 		while :; do
-			sleep "$EVENT_INTERVAL"
+			sleep "$EVENT_INTERVAL" 9>&-
 			cur_fp=$(usb_fingerprint)
 			now=$(date +%s)
 			if [ "$cur_fp" != "$last_fp" ]; then
@@ -1619,12 +1615,12 @@ event)
 	fi
 	;;
 watch)
-	if mkdir "$STATE_DIR/.lock.d" 2>/dev/null; then
-		trap 'rm -rf "$STATE_DIR/.lock.d"; exit 0' INT TERM
+	if flock -n 9; then
+		trap 'exit 0' INT TERM
 		log "开始监听，间隔 ${WATCH_INTERVAL}s（专用 PPD > 免驱 > 通用兜底）"
 		while :; do
 			run_once
-			sleep "$WATCH_INTERVAL"
+			sleep "$WATCH_INTERVAL" 9>&-
 		done
 	else
 		log "已有实例在运行，退出"

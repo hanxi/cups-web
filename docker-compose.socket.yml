@@ -9,12 +9,15 @@ services:
     security_opt:
       - apparmor:unconfined
     environment:
+      - CUPS_AUTOSETUP=${CUPS_AUTOSETUP:-0}
+      - AUTO_UPGRADE_PPD=${AUTO_UPGRADE_PPD:-0}
       - CUPS_AGENT=1
       - M7650DNF_SCAN_HOSTS=${M7650DNF_SCAN_HOSTS:-}
       - CUPSADMIN=${CUPSADMIN:-print}
       - CUPSPASSWORD=${CUPSPASSWORD:-print}
       - TZ=${TZ:-Asia/Shanghai}
     volumes:
+      - cups-autosetup:/var/lib/cups-autosetup
       - cups-agent:/run/cups-agent
       - ./.etc:/etc/cups
       - ./.drivers:/opt/cups-drivers/data
@@ -81,6 +84,7 @@ services:
     restart: unless-stopped
 
 volumes:
+  cups-autosetup:
   cups-agent:
   cups-spool:
   cups-run:

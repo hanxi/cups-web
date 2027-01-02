@@ -3,12 +3,15 @@ services:
   cups:
     image: ${CUPS_IMAGE:-hanxi/cups-web:${CUPS_WEB_TAG:-dev}-cups}
     environment:
+      CUPS_AUTOSETUP: "${CUPS_AUTOSETUP:-0}"
+      AUTO_UPGRADE_PPD: "${AUTO_UPGRADE_PPD:-0}"
       CUPS_AGENT: "1"
       M7650DNF_SCAN_HOSTS: ${M7650DNF_SCAN_HOSTS:-}
       CUPSADMIN: ${CUPSADMIN:-print}
       CUPSPASSWORD: ${CUPSPASSWORD:-print}
       TZ: ${TZ:-Asia/Shanghai}
     volumes:
+      - cups-autosetup:/var/lib/cups-autosetup
       - cups-agent:/run/cups-agent
       - cups-settings:/etc/cups
       - cups-spool:/var/spool/cups
@@ -42,6 +45,7 @@ services:
     restart: unless-stopped
 
 volumes:
+  cups-autosetup:
   cups-agent:
   cups-settings:
   cups-spool:

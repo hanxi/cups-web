@@ -42,3 +42,9 @@ For sign-in settings, see [OIDC](oidc.md), [Passkey](passkey.md) and [reverse pr
 ## Backups
 
 Before upgrading the default deployment, let jobs finish and stop the services. Back up `.etc` (queues and PPDs), `.drivers` (drivers), `.data` (database, fonts and conversion components), `.uploads` (print files), `.scans` (scan files) and `.env`. Restore them in place before starting. For bridge deployments, back up the named volumes listed in the Compose file.
+
+## Printer discovery
+
+On a trusted network, set `CUPS_AUTOSETUP=1` in `.env` and run `docker compose up -d`. Discovery is off by default. It creates queues for new devices, preferring vendor PPDs, then driverless printing, then generic drivers. Compose persists queue records and pins in a dedicated volume.
+
+Automatic driver upgrades are also off by default. Set `AUTO_UPGRADE_PPD=1` to allow upgrades only for queues created by the script whose names and device URIs still match.

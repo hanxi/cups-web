@@ -201,6 +201,7 @@ fi
 # a system command, NOT registered as a service and do NOT touch any queue
 # unless CUPS_AUTOSETUP=1 is explicitly set. Only then it runs with --event
 # (USB topology trigger, 60s network sweep) and logs to /var/log/cups-autosetup.log.
+autosetup_enabled=0
 if [[ "${CUPS_AUTOSETUP:-0}" == "1" ]]; then
     if [ -f /opt/cups-autosetup/cups-autosetup.sh ]; then
         install -m 0755 /opt/cups-autosetup/cups-autosetup.sh /usr/local/sbin/cups-autosetup.sh
@@ -208,7 +209,7 @@ if [[ "${CUPS_AUTOSETUP:-0}" == "1" ]]; then
         [ -f /etc/cups-autosetup.conf ] ||
             install -m 0644 /opt/cups-autosetup/cups-autosetup.conf /etc/cups-autosetup.conf
         echo "[entrypoint] starting cups-autosetup --event (CUPS_AUTOSETUP=1); log: /var/log/cups-autosetup.log"
-        /usr/local/sbin/cups-autosetup.sh --event >> /var/log/cups-autosetup.log 2>&1 &
+        autosetup_enabled=1
     else
         echo "[entrypoint] WARN: CUPS_AUTOSETUP=1 but /opt/cups-autosetup/cups-autosetup.sh is missing, skipped"
     fi
@@ -259,14 +260,18 @@ fi
     done
 ) &
 
-if [[ ! -x /cups-web && ${CUPS_AGENT:-0} != 1 ]]; then
+children=()
+if [[ $autosetup_enabled == 1 ]]; then
+    /usr/local/sbin/cups-autosetup.sh --event >/dev/null &
+    children+=("$!")
+fi
+if [[ -x /cups-web || ${CUPS_AGENT:-0} == 1 ]]; then
+    install -d -m 0700 /run/cups-agent
+    /usr/local/bin/cups-agent &
+    children+=("$!")
+elif (( ${#children[@]} == 0 )); then
     exec /usr/sbin/cupsd -f
 fi
-
-# Keep the private hardware RPC socket separate from the public IPP socket.
-install -d -m 0700 /run/cups-agent
-/usr/local/bin/cups-agent &
-children=("$!")
 /usr/sbin/cupsd -f &
 children+=("$!")
 

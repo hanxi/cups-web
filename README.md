@@ -62,7 +62,7 @@ DOCX 预览缺字时，可在提示框中选择本地 TTF，或安装推荐字�
 
 - [部署与迁移](docs/quick-start.md) · [飞牛 fnOS](docs/fnos.md) · [Windows 共享打印机](docs/windows-shared-printer.md)
 - [打印与扫描](docs/usage.md) · [驱动](docs/driver-management.md) · [配置](docs/configuration.md) · [常见问题](docs/faq.md)
-- [Printer auto-discovery (optional, off by default)](integrations/cups-autosetup/INTEGRATION.md)
+- [打印机自动发现（默认关闭）](integrations/cups-autosetup/INTEGRATION.md)
 - [打印 API](docs/print-preset-api.md) · [MIT 许可证](LICENSE)
 
 ## 商业定制

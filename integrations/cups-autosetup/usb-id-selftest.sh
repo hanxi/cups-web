@@ -1,8 +1,8 @@
 #!/bin/sh
 # 假 sysfs 自检：验证 USB 1284 device ID 的三个来源（不需要真打印机）
-SRC=/usr/local/sbin/cups-autosetup.sh
-T=/tmp/usbfake
-rm -rf "$T"
+SRC=$(dirname "$0")/cups-autosetup.sh
+T=$(mktemp -d) || exit 1
+trap 'rm -rf "$T"' EXIT
 mkdir -p "$T/sys/bus/usb/devices/4-1" "$T/sys/bus/usb/devices/4-1:1.0" "$T/sys/bus/usb/devices/5-1" \
 	"$T/sys/bus/usb/devices/2-1" "$T/sys/class/usbmisc"
 
@@ -60,8 +60,7 @@ chk "序列号不匹配时按型号兜底" "4-1" "$(basename "$(usb_devdir "$U3"
 chk "两台 printer 类设备时不瞎猜" "" "$(basename "$(usb_devdir "usb://X/Y?serial=ZZZ")")"
 
 # 第二棵假树：只有一台 printer + 一个 U 盘 + 一个 hub，且序列号/型号都对不上
-T2=/tmp/usbfake2
-rm -rf "$T2"
+T2=$T/second
 mkdir -p "$T2/sys/bus/usb/devices/3-1" "$T2/sys/bus/usb/devices/3-1:1.0" \
 	"$T2/sys/bus/usb/devices/3-2" "$T2/sys/bus/usb/devices/3-2:1.0" "$T2/sys/class/usbmisc"
 printf '04a9\n' >"$T2/sys/bus/usb/devices/3-1/idVendor"

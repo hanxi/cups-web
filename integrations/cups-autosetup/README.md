@@ -65,11 +65,11 @@ USB 有 `--event` 盯着，网络设备没有事件源，只能靠 `lpinfo -l -v
 
 低于 `MIN_SCORE`（默认 70）视为不匹配，继续下一级。
 
-## 后补驱动：老队列会自动升级到新装的 PPD
+## 后补驱动：可选升级脚本创建的队列
 
 场景：建队那一刻机器上还没有专用驱动，脚本只好用了免驱或通用兜底；过几天你把厂商 PPD 装上了——那条老队列会不会自动改用专用 PPD？
 
-**会。** `AUTO_UPGRADE_PPD=1`（默认）时，`ensure_index()` 一旦发现 PPD 库里有新文件（索引重建），立刻检查一遍已有队列：能匹配到得分 ≥ `MIN_SCORE` 的专用 PPD，就把队列的 PPD 换掉，**URI、队列名、共享开关都不动**，旧 PPD 先备份到 `STATE_DIR/ppd-backup/<队列>.ppd.<时间戳>`。整个过程写日志（`PPD 升级：…`）。
+仅适用于队列名和 URI 都匹配脚本创建记录的队列。 显式设置 `AUTO_UPGRADE_PPD=1`（默认关闭）时，`ensure_index()` 一旦发现 PPD 库里有新文件（索引重建），立刻检查一遍已有队列：能匹配到得分 ≥ `MIN_SCORE` 的专用 PPD，就把队列的 PPD 换掉，**URI、队列名、共享开关都不动**，旧 PPD 先备份到 `STATE_DIR/ppd-backup/<队列>.ppd.<时间戳>`。整个过程写日志（`PPD 升级：…`）。
 
 手动也能跑：
 
@@ -87,8 +87,8 @@ cups-autosetup.sh --upgrade-ppd --apply --force     # 连"已经在用专用 PPD
 | 原驱动属于 `UPGRADE_PPD_METHODS`（默认 `driverless fallback`） | 当初没专用驱动，现在有了——**换** |
 | 原驱动是 `specialist` / `vendor-ppd` / `rule` | 已经在用专用 PPD 了，默认**不动**（防止被低分 PPD 降级）；要重比加 `--force` |
 | 候选 PPD 与当前 PPD **内容完全相同**（md5 一致） | 已经是最优，跳过 |
-| 设备当前不在线（`lpinfo` 看不到，或只是 URI 写法差个端口） | 跳过，不做猜测式替换；会按主机名/IP 再找一次 |
-| 队列前缀不在 `UPGRADE_PPD_PREFIXES` | 跳过（默认 `*` = 所有队列） |
+| 设备当前不在线（`lpinfo` 看不到，或只是 URI 写法差个端口） | 跳过，不做猜测式替换；仅允许队列名与设备 URI 均匹配创建记录的队列 |
+| 队列前缀不在 `UPGRADE_PPD_PREFIXES` | 跳过（默认 `*` = 脚本创建的队列） |
 
 `--force` 的实际用途：厂商更新了同型号驱动（比如 Canon 6.10 → 6.90 的 PPD 换来换去），这时原驱动是 `specialist`，默认不动，加 `--force` 才会按最新 PPD 重比。
 
@@ -244,7 +244,7 @@ USB 这条通道上 `lpinfo` 给的 `device-id` 经常是空的——空着就�
 - **只新建，不删不改**：不会动你已有的队列；某 URI 已被任意队列占用时记一条 `adopt` 就跳过。
 - **虚拟设备与二次转手的不碰**：`cups-pdf`/`cups-brf`/`hp` 等 backend 通道、以及局域网 CUPS 分享出来的队列，都只记一条 `skip-shared`/排除就跳过。厂商 backend（`cnijbe2`）不在此列——它枚举到的是真实物理打印机，脚本拿它当型号裁判，建不建队列仍由两道闸决定。
 - 建队失败会自动 `lpadmin -x` 回滚刚建的那条，不会留半成品。
-- 单实例锁（`$STATE_DIR/.lock.d`），托管方式（systemd/supervisor/cron）与手工执行不会打架。
+- 单实例锁（`$STATE_DIR/.lock`），托管方式（systemd/supervisor/cron）与手工执行不会打架。
 - `DRY_RUN=1` 或 `--dry-run` 时只打印决策。
 - 每处理一个 URI 立刻写状态文件，重启服务不会重复建。
 

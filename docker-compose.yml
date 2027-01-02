@@ -9,6 +9,8 @@ services:
     security_opt:
       - apparmor:unconfined
     environment:
+      - CUPS_AUTOSETUP=${CUPS_AUTOSETUP:-0}
+      - AUTO_UPGRADE_PPD=${AUTO_UPGRADE_PPD:-0}
       - LISTEN_ADDR=:${WEB_PORT:-1180}
       - WASM_OFFLINE=${WASM_OFFLINE:-false}
       - DOCX_SHARE_UPLOADED_FONTS=${DOCX_SHARE_UPLOADED_FONTS:-false}
@@ -40,6 +42,7 @@ services:
       - CUPSPASSWORD=${CUPSPASSWORD:-print}
       - TZ=${TZ:-Asia/Shanghai}
     volumes:
+      - cups-autosetup:/var/lib/cups-autosetup
       - ./.data:/data
       - ./.uploads:/uploads
       - ./.scans:/scans
@@ -63,4 +66,5 @@ services:
     restart: unless-stopped
 
 volumes:
+  cups-autosetup:
   cups-spool:

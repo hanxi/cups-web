@@ -61,6 +61,7 @@ From another device, replace `localhost` with the server’s LAN address.
 ## Guides
 
 - [Installation and migration](docs/en/quick-start.md) · [fnOS](docs/en/fnos.md) · [Windows shared printers](docs/en/windows-shared-printer.md)
+- [Optional printer discovery](docs/en/configuration.md#printer-discovery)
 - [Printing and scanning](docs/en/usage.md) · [Drivers](docs/en/driver-management.md) · [Configuration](docs/en/configuration.md) · [FAQ](docs/en/faq.md)
 - [Print API](docs/en/print-preset-api.md) · [MIT license](LICENSE)
 

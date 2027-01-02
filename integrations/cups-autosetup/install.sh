@@ -235,7 +235,6 @@ uninstall() {
 	rm -f "$CRON_FILE"
 	# 兜底：还在跑的进程停掉
 	pkill -f '[c]ups-autosetup.sh --event' 2>/dev/null
-	rm -rf "$STATE_DIR/.lock.d"
 	say "已停止监听进程（CUPS 队列一个没动）"
 
 	if [ "$purge" = "1" ]; then
