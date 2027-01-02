@@ -51,7 +51,19 @@ function createPrintDefaultsHarness() {
     readLastPrintSettings: () => printSettings.readLastPrintSettings(browser),
     writeLastPrintSettings: value => printSettings.writeLastPrintSettings(value, browser),
     useToast: () => ({ add: () => {} }),
+    loadPublicSettings: async () => ({ preprocessAvailable: false }),
     apiFetch: async url => {
+      if (url.startsWith('/api/print/bootstrap')) {
+        return {
+          ok: true,
+          json: async () => ({
+            printers: [{ uri: 'ipp://h/printers/a' }, { uri: 'ipp://h/printers/b' }],
+            defaultPreset: harness.siteDefault,
+            presets: harness.myPresets,
+            printerInfo: null
+          })
+        }
+      }
       if (url === '/api/printers') return { ok: true, json: async () => [{ uri: 'ipp://h/printers/a' }, { uri: 'ipp://h/printers/b' }] }
       if (url === '/api/print-default') return { ok: true, json: async () => ({ preset: harness.siteDefault }) }
       if (url === '/api/print-presets') return { ok: true, json: async () => harness.myPresets }
@@ -180,10 +192,18 @@ test('print settings are remembered after printing and restored per printer (iss
     readLastPrintSettings: () => printSettings.readLastPrintSettings(browser),
     writeLastPrintSettings: value => printSettings.writeLastPrintSettings(value, browser),
     useToast: () => ({ add: () => {} }),
+    loadPublicSettings: async () => ({ preprocessAvailable: false }),
     apiFetch: async url => ({
       ok: true,
-      json: async () => url === '/api/printers'
-        ? [{ uri: 'ipp://h/printers/a' }, { uri: 'ipp://h/printers/b' }]
+      json: async () => url.startsWith('/api/print/bootstrap')
+        ? {
+            printers: [{ uri: 'ipp://h/printers/a' }, { uri: 'ipp://h/printers/b' }],
+            defaultPreset: siteDefault,
+            presets: [],
+            printerInfo: null
+          }
+        : url === '/api/printers'
+          ? [{ uri: 'ipp://h/printers/a' }, { uri: 'ipp://h/printers/b' }]
         : url === '/api/print-default' ? { preset: siteDefault }
         : url === '/api/print-records' ? [] : url.startsWith('/api/printer-info') ? { mediaSourceSupported: ['tray-1'] } : { ok: true, pages: 1, jobId: '1' }
     }),
@@ -314,6 +334,61 @@ test('print settings are remembered after printing and restored per printer (iss
     assert.equal(JSON.stringify(missingQueue.state.driverOptions.value), '{}')
   } finally {
     missingQueue.scope.stop()
+  }
+})
+
+test('print page first screen loads printers, defaults, presets and printer status in one bootstrap request', async () => {
+  const { descriptor } = parse(readFileSync(new URL('./PrintView.vue', import.meta.url), 'utf8'))
+  const script = compileScript(descriptor, { id: 'print-bootstrap-view-test' }).content
+  const mounted = []
+  const requests = []
+  const bootstrapPrinterInfo = { mediaSourceSupported: ['tray-1'] }
+  const component = runInNewContext(script.replace(/^import .*$/gm, '').replace('export default', 'const component =') + '\ncomponent', {
+    capabilities: { nativeConversion: true },
+    ref, computed, watch, nextTick, onMounted: fn => mounted.push(fn), onUnmounted: () => {},
+    useI18n: () => i18n.global,
+    readPreference: key => key === 'last_printer' ? 'ipp://h/printers/b' : null,
+    writePreference: () => {}, translateError: value => value, jobStateText: () => '', printerChoiceLabel: choice => choice?.label || '',
+    File, Blob, FormData, URL, AbortController, setTimeout, clearTimeout, setInterval: () => 0, clearInterval: () => {},
+    appendPhotoUploads, isPhotoFile,
+    ...printSettings,
+    useToast: () => ({ add: () => {} }),
+    loadPublicSettings: async () => ({ preprocessAvailable: false }),
+    apiFetch: async url => {
+      requests.push(url)
+      return {
+        ok: true,
+        json: async () => {
+          if (url.startsWith('/api/print/bootstrap')) {
+            return {
+              printers: [{ uri: 'ipp://h/printers/a' }, { uri: 'ipp://h/printers/b' }],
+              defaultPreset: null,
+              presets: [{ id: 1, name: 'Office', settings: { copies: 2 } }],
+              printerInfo: bootstrapPrinterInfo
+            }
+          }
+          if (url === '/api/print-records') return []
+          throw new Error(`unexpected request: ${url}`)
+        }
+      }
+    },
+    readError: async () => 'error', isOfficeFile: () => false, isOFDFile: () => false,
+    watermarkPDFLocally: async input => input,
+    paperDimensions: () => ({ width: 210, height: 297 }),
+    formatFileSize: () => '', printerLabel: () => '', printerDescription: () => '',
+    ...printComponentStubs
+  })
+  const scope = effectScope()
+  const state = scope.run(() => setupPrintView(component, { session: { username: 'alice' } }))
+  try {
+    await mounted[0]()
+    assert.deepEqual(requests, ['/api/print/bootstrap?uri=ipp%3A%2F%2Fh%2Fprinters%2Fb', '/api/print-records'])
+    assert.equal(state.printer.value, 'ipp://h/printers/b')
+    assert.deepEqual(state.printerInfo.value, bootstrapPrinterInfo)
+    assert.equal(state.bootstrapPresets.value.length, 1)
+    assert.equal(state.defaultPreset.value, null)
+  } finally {
+    scope.stop()
   }
 })
 
@@ -1176,9 +1251,9 @@ test('PDF preprocessing needs consent and only a successful current request can 
       capabilities: { nativeConversion: !lite }, __CUPS_GO_PDF_REPAIR__: true,
       preparePDFLocally: async () => { repairs++; return repaired },
       window: { confirm: () => { prompts++; return scenario !== 'declined' } },
-      fetch: async () => {
+      loadPublicSettings: async () => {
         availabilityChecks++
-        return { ok: true, json: async () => ({ preprocessAvailable: true }) }
+        return { preprocessAvailable: true }
       },
       apiFetch: async (url, options) => {
         uploads.push({ url, options })

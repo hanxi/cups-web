@@ -93,12 +93,15 @@ const props = defineProps({
   canManage: { type: Boolean, default: false },
   canSetDefault: { type: Boolean, default: false },
   defaultPreset: { type: Object, default: null },
+  // 父组件首屏聚合拿到的初始预置列表。传入（含空数组）时跳过首次请求，
+  // 之后的增删改仍走原接口刷新；不传（null）时保持独立加载。
+  initialPresets: { type: Array, default: null },
   // 返回当前表单的打印参数快照（含水印文字）
   snapshot: { type: Function, required: true }
 })
 const emit = defineEmits(['apply', 'reset', 'refresh-default', 'refresh-my-default', 'update-default', 'logout'])
 
-const presets = ref([])
+const presets = ref(Array.isArray(props.initialPresets) ? [...props.initialPresets] : [])
 const loading = ref(false)
 const showSave = ref(false)
 const saveName = ref('')
@@ -122,6 +125,11 @@ watch(
   () => { matchedPresetName.value = matchingPresetName() },
   { immediate: true }
 )
+
+// 首屏聚合结果晚于组件挂载到达时同步到列表。
+watch(() => props.initialPresets, (list) => {
+  if (Array.isArray(list)) presets.value = [...list]
+})
 
 const sameNamePreset = computed(() => {
   const name = saveName.value.trim()
@@ -280,5 +288,7 @@ async function deletePreset(p) {
   }
 }
 
-onMounted(loadPresets)
+onMounted(() => {
+  if (!Array.isArray(props.initialPresets)) loadPresets()
+})
 </script>

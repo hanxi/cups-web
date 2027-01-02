@@ -161,6 +161,9 @@ func main() {
 		return ipp.ListPrinters(cupsHost)
 	}}
 	protected.HandleFunc("/printers", printerList.serve).Methods("GET")
+	// 打印页首屏聚合：复用 /api/printers 的 printerListCache，一次返回首屏所需数据；
+	// 原接口和实时轮询保持原样。
+	protected.HandleFunc("/print/bootstrap", printBootstrapHandler(printerList)).Methods("GET")
 	protected.HandleFunc("/print", printHandler).Methods("POST")
 	protected.HandleFunc("/convert", serverDocumentFeature(convertHandler)).Methods("POST")
 	protected.HandleFunc("/compose", serverDocumentFeature(composeHandler)).Methods("POST")
@@ -191,6 +194,9 @@ func main() {
 	// devices/probe:选中设备后前端异步做一次可用性探测(issue #111 复测反馈),
 	// 用来提示 hpaio 之类打不开的后端。走 query 避免 SANE URI 里的 ?/&/ 撞路由。
 	protected.HandleFunc("/scan/devices/probe", deploymentFeature(scanProbeDeviceHandler, "scan")).Methods("GET")
+	// 扫描页首屏聚合：一次返回设备清单、扫描记录、默认设备选项与待续接任务。
+	// 原扫描接口保持原样，实时轮询与手动刷新仍走它们。
+	protected.HandleFunc("/scan/bootstrap", deploymentFeature(scanBootstrapHandler, "scan")).Methods("GET")
 	protected.HandleFunc("/scan/options", deploymentFeature(scanListOptionsHandler, "scan")).Methods("GET")
 	protected.HandleFunc("/scan/jobs", deploymentFeature(scanCreateJobHandler, "scan")).Methods("POST")
 	// jobId 是 randomToken() 生成的不透明大写 base32 串,与 driver-job id 同样只放字母数字。
