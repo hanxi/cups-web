@@ -476,7 +476,8 @@ async function checkRepair(context, image) {
 const endpoint = process.env.SMOKE_PLAYWRIGHT_ENDPOINT
 const browser = endpoint ? await chromium.connect(endpoint) : await chromium.launch()
 try {
-  const context = await browser.newContext({ baseURL, locale: 'en-US', viewport: { width: 1440, height: 1000 } })
+  // Keep the PWA cache from serving worker scripts before Playwright can intercept them.
+  const context = await browser.newContext({ baseURL, serviceWorkers: 'block', locale: 'en-US', viewport: { width: 1440, height: 1000 } })
   context.setDefaultTimeout(60_000)
   const login = await context.request.post('/api/login', { data: { username: 'admin', password: 'admin' } })
   assert.ok(login.ok(), `test login returned ${login.status()}`)
