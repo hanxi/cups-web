@@ -13,7 +13,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/hanxi/docconvert"
+	officeformat "github.com/hanxi/docconvert/format"
 )
 
 func convertHandler(w http.ResponseWriter, r *http.Request) {
@@ -227,7 +227,7 @@ func convertHandler(w http.ResponseWriter, r *http.Request) {
 		password := []byte(value)
 		outPath, outCleanup, rendererMissing, err = convertOfficeWithReport(ctx, inPath, fh.Filename, password, func(chars string) { missingGlyphs = chars })
 		clear(password)
-		if errors.Is(err, docconvert.ErrODFPassword) {
+		if errors.Is(err, officeformat.ErrODFPassword) {
 			writeJSONError(w, http.StatusUnprocessableEntity, err.Error())
 			return
 		}

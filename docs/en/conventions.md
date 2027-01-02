@@ -14,6 +14,8 @@ Native Go and WASM builds use `scripts/build/compact-go.sh` to create a temporar
 
 `make lite` produces `bin/cups-web-lite` with the same UI. Both builds emit `bin/docconvert-<sha256>.wasm.br` for offline installation and embed only its manifest. For custom builds upload the local artifact if the hash has not been published. Release CI publishes the component with the binaries and retains it in the `wasm-components` prerelease for older builds. The Docker smoke tests install the local artifact before testing conversion, without depending on a new release.
 
+Web Lite converts Office files, including ODT, ODS and ODP, in the browser. Use `github.com/hanxi/docconvert/format` for extension checks and password errors in shared code. Keep imports of the full converter in files guarded by `!web_lite`. After building the frontend, run `bash scripts/build/check-lite-deps.sh` to check the production graph. Docker also enforces a 24 MiB limit on the Lite executable.
+
 ### Develop the Document Conversion Libraries Together
 
 Keep `cups-web`, `docconvert`, and `docx2pdf-go` in the same parent directory and initialize a workspace there for local development.

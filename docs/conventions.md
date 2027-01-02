@@ -14,6 +14,8 @@ make all
 
 `make lite` 生成自带同一套网页的 `bin/cups-web-lite`。两种构建都生成供离线安装的 `bin/docconvert-<sha256>.wasm.br`，程序只嵌入组件清单。自定义构建的哈希若尚未发布，请手动上传本地构建产物。发布流程把组件与二进制一同发布，并在 `wasm-components` 预发布页保留旧版本。Docker 联调先安装本次构建的组件，不依赖新版本上线。
 
+Web Lite 在浏览器中转换 Office 文件，包括 ODT、ODS、ODP。共享代码使用 `github.com/hanxi/docconvert/format` 判断扩展名和识别密码错误。需要完整转换器的代码放在 `!web_lite` 构建文件中。生成前端资源后运行 `bash scripts/build/check-lite-deps.sh` 检查实际依赖图。Docker 构建仍校验 Lite 二进制不超过 24 MiB。
+
 ### 联调文档转换库
 
 把 `cups-web`、`docconvert` 和 `docx2pdf-go` 放在同一个父目录。首次联调时，在该父目录创建工作区。

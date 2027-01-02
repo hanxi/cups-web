@@ -12,7 +12,7 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/hanxi/docconvert"
+	officeformat "github.com/hanxi/docconvert/format"
 	"golang.org/x/text/unicode/norm"
 
 	"rsc.io/pdf"
@@ -202,7 +202,7 @@ func detectFileKind(path string, name string) fileKind {
 }
 
 func isOfficeFile(name string) bool {
-	return docconvert.IsOfficeFormat(filepath.Ext(name))
+	return officeformat.IsOfficeFormat(filepath.Ext(name))
 }
 
 func countPages(ctx context.Context, path string, name string) (int, bool, error) {
