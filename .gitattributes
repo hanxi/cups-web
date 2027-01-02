@@ -1,0 +1,3 @@
+# 驱动脚本要在 Linux 容器里用 bash 执行，仓库内一律保持 LF，
+# 避免在 Windows 上检出成 CRLF 后在容器里报 "\r: command not found"。
+*.sh text eol=lf

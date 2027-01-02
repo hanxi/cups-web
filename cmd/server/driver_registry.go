@@ -158,11 +158,11 @@ var driversRegistry = []DriverMeta{
 	},
 	{
 		Name: "kyocera-m1025d", DisplayName: "Kyocera ECOSYS M1025d",
-		Description: "京瓷 ECOSYS M1025d / FS-1025MFP GDI 一体机（打印 PPD + rastertokpsl，扫描 SANE 后端）",
-		Arch:        []string{"amd64"}, NeedCompile: false,
-		// 只匹配这台机型及其同系列 GDI 机型；京瓷其它机型（TaskAlfa / ECOSYS M2xxx）
-		// 走的是 IPP / 其它 PPD，不该被这条驱动“认领”。
-		MatchPatterns: []string{`Kyocera ECOSYS M1025d`, `Kyocera FS-1025MFP`},
+		Description: "京瓷 ECOSYS M1025d / FS-1025MFP 等 GDI 一体机（amd64 打印+扫描；arm64 打印，经 qemu-user 模拟）。安装时从京瓷官方渠道下载驱动，仓库不含厂商二进制",
+		Arch:        []string{"amd64", "arm64"}, NeedCompile: false,
+		// 只匹配 GDI / host-based 家族（同一份 rastertokpsl + 同系列 PPD）；
+		// 京瓷其它机型（TaskAlfa / ECOSYS M2xxx）走 IPP / 其它 PPD，不该被这条驱动“认领”。
+		MatchPatterns: []string{`Kyocera ECOSYS M1025d`, `Kyocera FS-1025MFP`, `Kyocera ECOSYS P1025d`, `Kyocera ECOSYS M1520h`},
 	},
 	{
 		Name: "m7650dnf", DisplayName: "Lenovo M7650DNF",
