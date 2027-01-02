@@ -166,14 +166,14 @@ What gets installed:
 - **amd64 only**: the official `kyocera-sane_2.2.1511_amd64.deb`, installed **as shipped** with `dpkg -i`, providing SANE scanning.
 - **arm64 only**: `qemu-x86_64-static` plus a 34-file minimal amd64 sysroot into `/usr/lib/cups/kyocera-m1025d/`, with the filter becoming a thin `exec` wrapper.
 
-The vendor only ships x86-64 binaries. On arm64 the printing side runs under qemu-user emulation; verified on Ubuntu 20.04 aarch64 / CUPS 2.3.1 — the install self-test passes and a real raster input yields 3212 bytes starting with `LSPK`. The arm64 runtime is the only binary asset in the release, and it is **entirely free software** (qemu GPL-2.0, glibc et al. LGPL-2.1+, libcups Apache-2.0, a few MIT/BSD), shipped with full `LICENSES/` texts and a `SOURCES.txt` mapping every library to its source package and source-retrieval route, so redistributing it is compliant.
+The arm64 runtime is downloaded from the contributor’s GitHub release. Set `KYOCERA_RUNTIME_URL` to mirror the same archive. SHA-256 verification is mandatory.
 
 Scanning is amd64-only for architectural reasons, not permission ones: `libsane-kyocera.so.1.3.1` is an x86-64 shared object that the `libsane` process `dlopen`s. qemu-user can emulate a standalone executable but cannot inject a foreign-architecture `.so` into an aarch64 process. The script therefore skips the scanning components on arm64 and says so in its output.
 
 Three implementation details of the scanning path, all learned the hard way:
 
 - **The vendor backend is never patched**: the `libsane-kyocera.so.1.3.1` shipped in `kyocera-sane` (md5 `9e9517c0…`) makes `scanimage -L` segfault (rc=139) on some distributions (Debian 13 + sane-backends 1.2.1) once USB device `0482:06ce` is attached. The "fixed backend" floating around is, byte for byte, that same vendor binary with **2 bytes changed** (file offsets 133489/133490, identical build-id) — a modification that violates Kyocera's terms. This driver neither uses nor redistributes it. Whether scanning works depends on your distro and firmware; printing is unaffected.
-- **`/etc/sane.d/dll.conf` is backed up before install and restored on uninstall**: the vendor postinst edits it with `sed -i` / `echo >>`, but that file belongs to the image's own `libsane-common` package. Installing the official deb unmodified, then copying dll.conf to `/usr/lib/cups/kyocera-m1025d/dll.conf.bak` (inside the whitelist), lets `remove-kyocera-m1025d.sh` restore it — so a purge neither leaves stale backend lines behind nor lets the file-level snapshot delete the image's own content.
+- Uninstall removes only the four Kyocera backend lines from `dll.conf`, retaining other scanner settings.
 - **The original official deb must be handed to the package-level snapshot**: scanning artefacts (`/etc/sane.d`, `/usr/local/kyocera`, `/usr/lib/sane`) mostly fall outside the file-level whitelist, so only the `DRIVER_PKG_DIR` package archive restores them completely.
 
 Two implementation details worth remembering, both learned the hard way:

@@ -1,79 +1,6 @@
 #!/usr/bin/env bash
 # 京瓷 ECOSYS M1025d / FS-1025MFP GDI 一体机驱动（issue #58）：打印 + 扫描。
 #
-# ════════════════════════════════════════════════════════════════════
-# 合规原则（2026-01 重写）：本仓库不再托管任何京瓷二进制
-# ════════════════════════════════════════════════════════════════════
-# 京瓷的 Linux 驱动包（deb 里的 rastertokpsl / PPD / libsane-kyocera）受
-# "All Rights Reserved + 未经书面许可不得复制、修改、再分发" 条款约束，
-# 放在本仓库 release 里属于违规再分发。现在改为**安装时从京瓷官方渠道下载**：
-#
-#   打印  kyocera-ecosys-1025 deb（京瓷中国站官方 OSS 直链，512 KB）
-#        → rastertokpsl（KPSL 过滤器）+ 11 份 PPD（含 M1025d 专用那份）
-#   扫描  SANE_Driver_zip（京瓷欧洲站官方下载中心，32 MB ZIP）
-#         → 里面是 kyocera-sane_2.2.1511_amd64.deb，原样 dpkg -i
-#
-# 下载时既校验外层容器 sha256，也校验内层文件的 md5 —— 官方包一更新，
-# 校验立刻失败并提示去官网复核，不会静默装到一个陌生的二进制。
-#
-# ⚠️ 用户下次点安装即表示接受京瓷随包提供的许可条款（官方下载页有
-#    "Terms to accept before downloading"，请一并遵守）。本脚本只做搬运
-#    与解包，**不修改任何厂商文件的内容**。
-#
-# 唯一随本仓库发布的是 arm64 运行时（qemu-user-static + 最小 amd64 sysroot），
-# 全部为自由软件（GPL-2.0 / LGPL-2.1+ / MIT / Apache-2.0），并附 LICENSES 与
-# 源码获取途径（见包内 SOURCES.txt），这部分再分发是合规的。
-#
-# ════════════════════════════════════════════════════════════════════
-# 为什么这台机器只能用京瓷自家的 filter
-# ════════════════════════════════════════════════════════════════════
-#   M1025d 属于 GDI / host-based 家族（FS-1020MFP / FS-1025MFP / FS-1040 /
-#   FS-1060DN / FS-1120MFP / FS-1125MFP / P1025 / P1025d / M1520h / M1025），
-#   机器没有 PCL、也没有 PostScript。pxlmono / pcl6 / Gutenprint / foomatic /
-#   IPP Everywhere / AirPrint 全部不出图，只有京瓷的 rastertokpsl 能生成 KPSL
-#   数据流（输出以魔数 "LSPK" 开头）。
-#
-# ════════════════════════════════════════════════════════════════════
-# 架构矩阵：amd64 打印+扫描；arm64 只打印（qemu-user）；其余 exit 3
-# ════════════════════════════════════════════════════════════════════
-# 退出码约定（全部 install-*.sh 共同遵守）：0 = 成功；3 = 当前架构不支持；
-# 其他非零 = 真正的失败。必须用 3 而不是 0 —— driver-install 对 0 会照常写
-# manifest.txt，Web UI 于是显示"已安装"。
-#
-#   amd64  → filter + PPD 直装（文件级快照可恢复）；SANE deb 原样 dpkg -i
-#            （扫描产物多在白名单外，故同时交包级归档）。
-#   arm64  → 下 release 里的 arm64 运行时（qemu-user-static + amd64 sysroot），
-#            rastertokpsl 变成一层 exec wrapper（已在 Ubuntu 20.04 aarch64 /
-#            CUPS 2.3.1 实测：作业输出 LSPK 头）。
-#            扫描**不装**：libsane-kyocera 是 x86-64 共享库，由 aarch64 的
-#            libsane 进程 dlopen 加载，跨架构塞不进去；qemu-user 只能模拟
-#            独立可执行文件，模拟不了"往本进程里加载异架构 .so"。
-#   armhf  → exit 3。filter 是 64 位 x86-64 ELF，32 位 ARM 用户态无法执行
-#            64 位 qemu-user，没有可行路径。
-#
-# ⚠️ runtime 必须放在 /usr/lib/cups/ 下而不是 /usr/local/lib/：
-#   driver-install 的文件级快照按路径前缀白名单（ALLOWED_PREFIXES）采集产物，
-#   白名单含 /usr/lib/cups 但不含 /usr/local/lib。放错位置 → 20MB runtime 不进
-#   manifest → 容器重建后 sysroot 消失，filter 变成找不到 loader 的破 wrapper。
-#   同时 CUPS 的 filter 以 lp 用户运行，该目录必须 chmod a+rX。
-#
-# ════════════════════════════════════════════════════════════════════
-# 已知厂商缺陷（不做二进制修补）
-# ════════════════════════════════════════════════════════════════════
-#   1. SANE 后端对 M1025d 这类 GDI 机型，在部分发行版（Debian 13 +
-#      sane-backends 1.2.1）上 `scanimage -L` 会段错误（rc=139）。
-#      网上流传的"修好的后端"经比对是厂商原件改了 2 个字节（build-id 相同），
-#      属于篡改，违反京瓷条款，本驱动**不采用、也不再分发**。
-#   2. `cupstestppd` 会报 8 条 `*UIConstraints` 引用了 PPD 里不存在的
-#      *InputSlot（CUPS 运行时忽略无效约束，不影响打印）。PPD 许可要求
-#      "内容不得改动"，所以原样安装，不做任何修补。
-#
-# 两套东西落在白名单内外的差异：
-#   打印产物（/usr/share/cups/model、/usr/lib/cups/filter、runtime）都在白名单内，
-#   文件级快照能完整恢复；扫描产物（/etc/sane.d、/usr/local/kyocera、/usr/lib/sane）
-#   几乎全在白名单外，所以必须把**官方原始 deb** 交给 driver-install 做包级归档
-#   （见脚本末尾的 DRIVER_PKG_DIR 段落）。
-
 set -eo pipefail
 
 ARCH="$(dpkg --print-architecture)"
@@ -106,7 +33,7 @@ SANE_DEB_MD5="6bf1b5f36e933356023d3d8945f305c2"
 # arm64 运行时（qemu + sysroot，纯自由软件，由本仓库 release 托管）。
 DRIVER_ZIP="kyocera-m1025d-arm64-runtime.tar.gz"
 RUNTIME_SHA256="f278f66dfd9c8d49ddbe6e0a0890c962633a0e57795189cd62a69a0853398a91"
-MIRROR_URL="https://github.com/look0613415/cups-web/releases/download/cups-driver/${DRIVER_ZIP}"
+MIRROR_URL="${KYOCERA_RUNTIME_URL:-https://github.com/look0613415/cups-web/releases/download/cups-driver/${DRIVER_ZIP}}"
 
 # ── 下载库：镜像优先 + 上游兜底 + 强制 SHA256 ──────────────────────────
 _GH_LIB="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/github-download.sh"
@@ -133,16 +60,17 @@ if [ -d /lib/x86_64-linux-gnu ] && ! [ /lib/x86_64-linux-gnu -ef /usr/lib/x86_64
     MULTIARCH_DIRS+=(/lib/x86_64-linux-gnu)
 fi
 # 厂商 postinst 会 sed 改这个文件（属 libsane-common 包，不归我们）。
-# 安装前留底，卸载时还原 —— 否则 purge 之后 dll.conf 里会残留 kyocera 后端行。
+# 仅安装失败时回滚扫描配置。
 DLL_CONF="/etc/sane.d/dll.conf"
-DLL_CONF_BAK="${RUNTIME_DIR}/dll.conf.bak"
-
 BUILD_DIR="$(mktemp -d /tmp/kyocera-m1025d.XXXXXX)"
 
 # ════════════════════════════════════════════════════════════════════
 # 失败回滚
 # ════════════════════════════════════════════════════════════════════
 INSTALL_OK=0
+created=()
+sane_started=0
+runtime_created=0
 
 _postinst_targets() {
     # 提取 postinst 会写进 multiarch 目录的文件名（ln -s / ln -sf / cp -f 的目标）。
@@ -162,22 +90,18 @@ _rollback() {
     [ "${INSTALL_OK}" = "1" ] && return 0
     echo "[kyocera-m1025d] 安装未完成，回滚本次改动..."
 
-    if dpkg-query -W -f '${Status}' kyocera-sane 2>/dev/null | grep -q ' installed'; then
-        DEBIAN_FRONTEND=noninteractive dpkg --purge --force-depends kyocera-sane >/dev/null 2>&1 || true
+    if (( sane_started )); then
+        DEBIAN_FRONTEND=noninteractive dpkg --purge --force-depends kyocera-sane || true
+        if [ -f "$BUILD_DIR/dll.conf" ]; then
+            cp -a "$BUILD_DIR/dll.conf" "$DLL_CONF" || true
+        fi
     fi
-
-    if [ -f "${BUILD_DIR}/scan/DEBIAN/postinst" ]; then
-        while IFS= read -r name; do
-            [ -n "${name}" ] || continue
-            for dir in "${MULTIARCH_DIRS[@]}"; do
-                rm -f "${dir}/${name}" 2>/dev/null || true
-            done
-        done < <(_postinst_targets "${BUILD_DIR}/scan/DEBIAN/postinst")
+    for path in "${created[@]}"; do
+        rm -f -- "$path" || true
+    done
+    if (( runtime_created )); then
+        rm -rf -- "$RUNTIME_DIR"
     fi
-
-    rm -f "${FILTER_INSTALL_PATH}" 2>/dev/null || true
-    rm -rf "${PPD_INSTALL_DIR}" 2>/dev/null || true
-    rm -rf "${RUNTIME_DIR}" 2>/dev/null || true
     ldconfig 2>/dev/null || true
     return 0
 }
@@ -215,11 +139,23 @@ ls "${BUILD_DIR}/print${PPD_SRC_DIR}/"*.ppd >/dev/null 2>&1 || {
 }
 
 # PPD：全部 11 份一起装（M1025d 主用，同系列机型共用同一 filter）。
-mkdir -p "${PPD_INSTALL_DIR}"
-cp -f "${BUILD_DIR}/print${PPD_SRC_DIR}/"*.ppd "${PPD_INSTALL_DIR}/"
-chmod 0644 "${PPD_INSTALL_DIR}/"*.ppd
-echo "[kyocera-m1025d] PPD installed: ${PPD_INSTALL_DIR}/*.ppd ($(ls -1 "${PPD_INSTALL_DIR}"/*.ppd | wc -l) 份)"
-
+# 先确认所有目标均为空闲，避免覆盖已有驱动或在失败时误删它们。
+ppds=("$BUILD_DIR/print$PPD_SRC_DIR/"*.ppd)
+for src in "$FILTER_INSTALL_PATH" "${ppds[@]}"; do
+    target="$PPD_INSTALL_DIR/${src##*/}"
+    if [[ "$src" == "$FILTER_INSTALL_PATH" ]]; then target="$src"; fi
+    if [[ -e "$target" || -L "$target" ]]; then
+        echo "目标已存在，停止安装: $target" >&2
+        exit 1
+    fi
+done
+mkdir -p "$PPD_INSTALL_DIR"
+for src in "${ppds[@]}"; do
+    target="$PPD_INSTALL_DIR/${src##*/}"
+    created+=("$target")
+    install -m 0644 "$src" "$target"
+done
+created+=("$FILTER_INSTALL_PATH")
 if [ "${ARCH}" = "amd64" ]; then
     # ════════════════════════════════════════════════════════════════
     # amd64：打印 filter 直装 + 扫描（官方 SANE deb 原样安装）
@@ -261,20 +197,19 @@ if [ "${ARCH}" = "amd64" ]; then
         exit 1
     fi
 
-    # ── dll.conf 留底：厂商 postinst 会 sed 往里加后端行 ─────────────────
-    # dll.conf 属镜像自带包 libsane-common。留在快照里会被当成我们的产物，
-    # 卸载时连镜像原有内容一起删。备份放在 runtime 目录（白名单内），
-    # 由 remove 脚本还原。
-    mkdir -p "${RUNTIME_DIR}"
-    if [ -f "${DLL_CONF}" ]; then
-        cp -a "${DLL_CONF}" "${DLL_CONF_BAK}"
-        echo "[kyocera-m1025d] 已备份 ${DLL_CONF} -> ${DLL_CONF_BAK}"
+    if dpkg-query -W kyocera-sane >/dev/null 2>&1; then
+        echo "kyocera-sane 已存在，拒绝覆盖" >&2
+        exit 1
     fi
-
-    # ⚠️ 故意不用 `apt-get -f install` 兜底（会污染 CUPS）：这个 deb 声明
-    # `Depends: libsane (>= 1.0.21)`，而 trixie 上只有 libsane1 且不 Provides
-    # libsane。运行期真正需要的 libsane.so.1 / sane-utils 镜像里都有，
-    # --force-depends 跳过即可。
+    if [ -f "$DLL_CONF" ]; then
+        cp -a "$DLL_CONF" "$BUILD_DIR/dll.conf"
+    fi
+    while IFS= read -r name; do
+        for dir in "${MULTIARCH_DIRS[@]}"; do
+            created+=("$dir/$name")
+        done
+    done < <(_postinst_targets "$BUILD_DIR/scan/DEBIAN/postinst")
+    sane_started=1
     echo "[kyocera-m1025d] installing ${SANE_DEB_NAME}（原样，dpkg -i --force-depends）"
     if ! dpkg -i --force-depends "${BUILD_DIR}/sanezip/${SANE_DEB_NAME}"; then
         echo "[kyocera-m1025d] ERROR: dpkg -i --force-depends failed"
@@ -285,12 +220,7 @@ if [ "${ARCH}" = "amd64" ]; then
     # 扫描产物大量落在白名单外（/etc/sane.d、/usr/local/kyocera、/usr/lib/sane），
     # 文件级快照一个都抓不到，只有包级归档能在容器重建后完整恢复。
     if [ -n "${DRIVER_PKG_DIR:-}" ]; then
-        if cp -a "${BUILD_DIR}/sanezip/${SANE_DEB_NAME}" "${DRIVER_PKG_DIR}/" 2>/dev/null; then
-            echo "[kyocera-m1025d] 已交接 ${SANE_DEB_NAME} 到包级快照"
-        else
-            echo "[kyocera-m1025d] WARNING: 交接 ${SANE_DEB_NAME} 到 ${DRIVER_PKG_DIR} 失败，"
-            echo "[kyocera-m1025d] WARNING: 容器重建后扫描部分可能恢复不全（/etc/sane.d、/usr/local/kyocera 不在文件级白名单内）。"
-        fi
+        cp -a "$BUILD_DIR/sanezip/$SANE_DEB_NAME" "$DRIVER_PKG_DIR/"
     fi
 else
     # ════════════════════════════════════════════════════════════════
@@ -299,8 +229,8 @@ else
     echo "[kyocera-m1025d] downloading arm64 runtime（qemu + sysroot）: ${MIRROR_URL}"
     github_download "${MIRROR_URL}" "${BUILD_DIR}/${DRIVER_ZIP}" "${RUNTIME_SHA256}"
 
-    rm -rf "${RUNTIME_DIR}"
-    mkdir -p "${RUNTIME_DIR}"
+    mkdir "$RUNTIME_DIR"
+    runtime_created=1
     tar xzf "${BUILD_DIR}/${DRIVER_ZIP}" -C "${BUILD_DIR}"
     [ -x "${BUILD_DIR}/kyocera-arm64-runtime/qemu-x86_64-static" ] || {
         echo "[kyocera-m1025d] FATAL: runtime 包里缺少 qemu-x86_64-static"

@@ -166,14 +166,14 @@ docker compose exec cups lpinfo -m | grep -i kyocera   # 确认 PPD 已就位
 - **仅 amd64**：官方 `kyocera-sane_2.2.1511_amd64.deb` **原样** `dpkg -i`，提供 SANE 扫描
 - **仅 arm64**：`qemu-x86_64-static` + 34 个文件的最小 amd64 sysroot → `/usr/lib/cups/kyocera-m1025d/`，filter 变成一层 `exec` wrapper
 
-厂商只发布 x86-64 二进制。arm64 靠 qemu-user 模拟执行打印侧，已实测（Ubuntu 20.04 aarch64 / CUPS 2.3.1）：安装自检通过，真实 rasters 输入输出 3212 字节、文件头 `LSPK`。arm64 运行时是 release 里唯一的二进制资产，**全部为自由软件**（qemu GPL-2.0、glibc 等 LGPL-2.1+、libcups Apache-2.0、若干 MIT/BSD），包内附 `LICENSES/` 全文与 `SOURCES.txt`（逐库来源包 + 源码获取途径），因此再分发合规。
+arm64 运行时从贡献者的 GitHub Release 下载。可用 `KYOCERA_RUNTIME_URL` 指向相同归档的镜像，始终校验 SHA-256。
 
 扫描侧必须在 amd64 上做，原因是架构而不是权限：`libsane-kyocera.so.1.3.1` 是 x86-64 共享库，SANE 后端由 `libsane` 进程 `dlopen` 进来，qemu-user 只能模拟**独立可执行文件**，无法把一个异架构 `.so` 装进 aarch64 进程。所以 arm64 上脚本跳过扫描组件，并在输出里说明。
 
 扫描部分的三处实现细节（都是踩过的坑）：
 
 - **厂商后端不做任何修补**：`kyocera-sane` 自带的 `libsane-kyocera.so.1.3.1`（md5 `9e9517c0…`）在部分发行版上（Debian 13 + sane-backends 1.2.1）接入 USB 设备 `0482:06ce` 时 `scanimage -L` 会段错误（rc=139）。网上流传的"修好的后端"经逐字节比对是**同一份厂商二进制改了 2 个字节**（文件偏移 133489/133490，build-id 仍相同），属篡改，违反京瓷条款，本驱动不采用、也不再分发。扫描是否可用取决于发行版与固件，打印不受影响。
-- **`/etc/sane.d/dll.conf` 装前留底、卸后还原**：厂商 postinst 会 `sed -i` / `echo >>` 这个文件，而它属于镜像自带的 `libsane-common`。原样安装厂商 deb（不改其内容）后，把 dll.conf 备份到 `/usr/lib/cups/kyocera-m1025d/dll.conf.bak`（白名单内），`remove-kyocera-m1025d.sh` 卸载时还原，避免 purge 后残留后端行或被文件级快照连带删除。
+- 卸载时仅清理 `dll.conf` 中的四个京瓷后端条目，保留其他扫描仪设置。
 - **必须交官方原始 deb 给包级快照**：扫描产物（`/etc/sane.d`、`/usr/local/kyocera`、`/usr/lib/sane`）几乎全在文件级白名单外，只有 `DRIVER_PKG_DIR` 包级归档能把它们完整装回来。
 
 两处实现细节值得记一笔，都是踩过的坑：
